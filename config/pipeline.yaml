@@ -139,3 +139,16 @@ m1:                            # gradient-boosted trees: success model and think
   # Times at which "has the player moved by now?" is asked. Clocks have whole seconds, so
   # half seconds separate the recorded values cleanly.
   time_grid_s: [1.5, 2.5, 3.5, 4.5, 6.5, 8.5, 11.5, 15.5, 20.5, 30.5, 45.5, 60.5, 90.5, 180.5]
+
+m2:                            # search-time model: neural survival model with censored failures
+  family: lognormal            # distribution of the search time (lognormal, loglogistic, weibull)
+  # Also estimate a share of players who would never find a move? Off: on our data it does not
+  # improve the fit, and the estimated share depends on the assumed family.
+  cure: false
+  hidden: 128
+  dropout: 0.1
+  learning_rate: 0.001
+  weight_decay: 0.01
+  batch_size: 2048
+  max_epochs: 100
+  patience: 8                  # stop after this many epochs without a better validation likelihood

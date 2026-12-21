@@ -41,7 +41,7 @@ import polars as pl
 from zeitnot.config import M1Config, PipelineConfig, get_settings
 from zeitnot.data.parts import write_atomic_json
 from zeitnot.models import m0
-from zeitnot.models.dataset import FEATURES, servable_expr, split_expr, training_table
+from zeitnot.models.dataset import FEATURES, load_splits
 
 log = logging.getLogger(__name__)
 
@@ -349,25 +349,13 @@ def _importance(booster: lgb.Booster, n: int = 10) -> list[tuple[str, float]]:
 
 def run(folder: Path, out_dir: Path, cfg: PipelineConfig, *, ablations: bool) -> dict[str, Any]:
     obs = pl.scan_parquet(folder / "labeled_observations.parquet")
-    table = (
-        training_table(
-            obs,
-            pl.scan_parquet(folder / "position_features.parquet"),
-            pl.scan_parquet(folder / "human_features.parquet"),
-        )
-        .filter(pl.col("tc_class").is_in(cfg.time_controls.supported) & (pl.col("n_legal") > 1))
-        .sort("game_id", "ply")
-        .collect()
-        .with_columns(split_expr(cfg))
-    )
-    train, valid, test = (table.filter(pl.col("split") == s) for s in ("train", "valid", "test"))
-    test = test.filter(servable_expr(cfg))
+    splits = load_splits(folder, cfg)
+    train, valid, test = splits.train, splits.valid, splits.test
     t0 = time.perf_counter()
     model = fit(train, valid, cfg)
     log.info("fitted in %.0f s", time.perf_counter() - t0)
     model.save(out_dir / "m1")
 
-    train_servable = train.filter(servable_expr(cfg))
     solved = test.filter(pl.col("y"))
     m0_table = m0.fit(
         obs.join(train.lazy().select("game_id").unique(), on="game_id", how="semi").collect(), cfg
@@ -377,7 +365,7 @@ def run(folder: Path, out_dir: Path, cfg: PipelineConfig, *, ablations: bool) ->
         "averages (category, rating, class)": {
             "success": success_metrics(m0_success(m0_table, test, cfg), test["y"].to_numpy()),
             "time": time_metrics(
-                group_cdf(train_servable, solved, cfg.m1.time_grid_s),
+                group_cdf(splits.train_servable, solved, cfg.m1.time_grid_s),
                 solved["time_spent_s"].to_numpy(), cfg,
             ),
         },
@@ -391,7 +379,7 @@ def run(folder: Path, out_dir: Path, cfg: PipelineConfig, *, ablations: bool) ->
             fit(train, valid, cfg, constrained=False), test, cfg
         )
     report = {
-        "rows": {s: table.filter(pl.col("split") == s).height for s in ("train", "valid", "test")},
+        "rows": {"train": train.height, "valid": valid.height},
         "test_rows": test.height,
         "trees": {"success": model.success.best_iteration, "time": model.time.best_iteration},
         "violations": monotonicity_violations(model, test, cfg),

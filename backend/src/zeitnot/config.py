@@ -244,6 +244,18 @@ class M1Config(_Strict):
         return self
 
 
+class M2Config(_Strict):
+    family: Literal["lognormal", "loglogistic", "weibull"]
+    cure: bool
+    hidden: PositiveInt
+    dropout: float = Field(ge=0, lt=1)
+    learning_rate: float = Field(gt=0)
+    weight_decay: float = Field(ge=0)
+    batch_size: PositiveInt
+    max_epochs: PositiveInt
+    patience: PositiveInt
+
+
 PositionState = Literal["losing", "balanced", "winning"]
 
 
@@ -273,6 +285,7 @@ class PipelineConfig(_Strict):
     trainer: TrainerConfig
     split: SplitConfig
     m1: M1Config
+    m2: M2Config
 
     @model_validator(mode="after")
     def _check(self) -> Self:

@@ -14,6 +14,8 @@ builds its result from the lists below, so a new input column cannot slip in unn
 from __future__ import annotations
 
 import hashlib
+from dataclasses import dataclass
+from pathlib import Path
 
 import polars as pl
 
@@ -87,4 +89,32 @@ def training_table(obs: pl.LazyFrame, features: pl.LazyFrame, human: pl.LazyFram
         )
         .select(*KEYS, *STRATA, *TARGETS, WEIGHT, *RATING_FEATURES, *CONTEXT_FEATURES)
         .join(features.select("position_id", *POSITION_FEATURES), on="position_id", how="inner")
+    )
+
+
+@dataclass(frozen=True)
+class Splits:
+    train: pl.DataFrame  # every decision with a real choice
+    valid: pl.DataFrame
+    test: pl.DataFrame  # servable positions only: what the models are used for
+    train_servable: pl.DataFrame  # for the group-average baselines
+
+
+def load_splits(folder: Path, cfg: PipelineConfig) -> Splits:
+    """The training table of a positions folder, split by game; forced moves are left out."""
+    table = (
+        training_table(
+            pl.scan_parquet(folder / "labeled_observations.parquet"),
+            pl.scan_parquet(folder / "position_features.parquet"),
+            pl.scan_parquet(folder / "human_features.parquet"),
+        )
+        .filter(pl.col("tc_class").is_in(cfg.time_controls.supported) & (pl.col("n_legal") > 1))
+        .sort("game_id", "ply")
+        .collect()
+        .with_columns(split_expr(cfg))
+    )
+    part = {s: table.filter(pl.col("split") == s) for s in ("train", "valid", "test")}
+    servable = servable_expr(cfg)
+    return Splits(
+        part["train"], part["valid"], part["test"].filter(servable), part["train"].filter(servable)
     )
