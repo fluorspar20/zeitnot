@@ -1,0 +1,121 @@
+import type { AttemptResult, Line } from '../api'
+
+const CATEGORY: Record<string, string> = {
+  tactical: 'Tactical: only one or two moves keep you better',
+  defensive: 'Defensive: you are worse, and only one or two moves hold on',
+  'only-move': 'Only move: a level position with a single good move',
+  endgame: 'Endgame: few pieces left, no sharp decision',
+  'many-good-moves': 'Many good moves: most sensible moves are fine',
+  quiet: 'Quiet: no forcing play, a few moves are good',
+}
+
+export const className = (c: string) => c.charAt(0).toUpperCase() + c.slice(1)
+const seconds = (s: number) => `${s.toFixed(1)} s`
+
+export function headline(r: AttemptResult): string {
+  switch (r.verdict) {
+    case 'no-move':
+      return 'No move played'
+    case 'inaccurate':
+      return r.within_budget ? 'In time, but not a good move' : 'Not a good move, and too slow'
+    default: {
+      const move = r.verdict === 'best' ? 'Best move' : 'Good move'
+      return r.within_budget ? `${move}, in time` : `${move}, but too slow`
+    }
+  }
+}
+
+function evaluation(line: Line): string {
+  if (line.mate !== null) return `#${line.mate}`
+  const pawns = (line.cp ?? 0) / 100
+  return (pawns > 0 ? '+' : '') + pawns.toFixed(1)
+}
+
+interface Props {
+  result: AttemptResult
+  onNext: () => void
+}
+
+export function ResultPanel({ result: r, onNext }: Props) {
+  const success = r.acceptable && r.within_budget
+  return (
+    <section className="result" aria-live="polite">
+      <h2 className={success ? 'good' : r.acceptable ? 'mixed' : 'bad'}>{headline(r)}</h2>
+      {r.move_san && r.loss_win_pct !== null && (
+        <p>
+          You played <strong>{r.move_san}</strong>
+          {r.is_best
+            ? ', the engine’s first choice.'
+            : r.loss_win_pct < 0.05
+              ? ', as good as the engine’s first choice.'
+              : `, giving up ${r.loss_win_pct.toFixed(1)} points of winning chance.`}
+        </p>
+      )}
+
+      <h3>Your time: {seconds(r.time_ms / 1000)}</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Time control</th>
+            <th>Budget</th>
+            <th>You</th>
+            <th>{r.target_rating}s who succeed</th>
+          </tr>
+        </thead>
+        <tbody>
+          {Object.entries(r.budgets).map(([name, b]) => (
+            <tr key={name} className={name === r.tc_class ? 'current' : ''}>
+              <td>{className(name)}</td>
+              <td>{seconds(b.budget_s)}</td>
+              <td className={b.within ? 'good' : 'bad'}>
+                {r.move_uci === null ? 'no move' : b.within ? 'in time' : 'too slow'}
+              </td>
+              <td>
+                {Math.round(b.solve_rate * 100)}%
+                {b.sparse && <span title="Based on few games at this rating"> *</span>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="note">
+        Budgets and success rates are averages for this type of position.
+        {Object.values(r.budgets).some((b) => b.sparse) && ' * Based on few games at this rating.'}
+      </p>
+
+      <h3>Engine’s moves</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Move</th>
+            <th>Evaluation</th>
+            <th>Winning chance</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {r.lines.map((line) => (
+            <tr key={line.uci} className={line.uci === r.move_uci ? 'current' : ''}>
+              <td>{line.san}</td>
+              <td>{evaluation(line)}</td>
+              <td>{line.win_pct.toFixed(0)}%</td>
+              <td className={line.acceptable ? 'good' : 'bad'}>{line.acceptable ? 'good' : ''}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <p>{CATEGORY[r.category] ?? r.category}</p>
+      <p className="note">
+        From a {r.source_tc_class} game by a {r.source_rating} player (
+        <a href={r.source_url} target="_blank" rel="noreferrer">
+          view on Lichess
+        </a>
+        )
+      </p>
+      <button type="button" className="primary" autoFocus onClick={onNext}>
+        Next position
+      </button>
+    </section>
+  )
+}

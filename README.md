@@ -6,8 +6,8 @@ Zeitnot is a chess training platform for players who find good moves when they h
 time, but play worse — or lose on time — when the clock gets short. It trains one
 skill: **finding a good move within the time a stronger player would need.**
 
-> **Status:** early development. The data pipeline and the Trainer's backend work; the
-> user interface is being built.
+> **Status:** early development. A first version of the timed Trainer runs locally, with
+> time budgets averaged per type of position; the learned budget model comes next.
 
 ## The idea
 
@@ -61,7 +61,7 @@ Game import starts with Chess.com; Lichess import comes later.
 - **Analysis:** Stockfish for move evaluation; a pretrained human-move model for
   "what players at this rating play here".
 - **Modeling:** survival-style time models in Python (Polars, PyTorch).
-- **App:** FastAPI backend and a React + TypeScript frontend (planned).
+- **App:** FastAPI backend and a React + TypeScript frontend.
 
 ## Development
 
@@ -92,6 +92,16 @@ Run the Trainer API (http://127.0.0.1:8000, interactive docs at `/docs`):
 ```
 uv run python ../scripts/serve_api.py
 ```
+
+In a second terminal, run the frontend from `frontend/` (needs Node.js) and open
+http://127.0.0.1:5173:
+
+```
+npm install
+npm run dev
+```
+
+Frontend checks: `npm test`, `npm run lint`, `npm run typecheck`.
 
 ## Credits
 
