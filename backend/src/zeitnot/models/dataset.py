@@ -13,8 +13,12 @@ builds its result from the lists below, so a new input column cannot slip in unn
 
 from __future__ import annotations
 
+import hashlib
+
 import polars as pl
 
+from zeitnot.config import PipelineConfig
+from zeitnot.positions.categories import TRAINABLE
 from zeitnot.positions.features import POSITION_FEATURES
 from zeitnot.positions.human_moves import HUMAN_FEATURES, RATING_FEATURES
 
@@ -42,6 +46,27 @@ OUTCOME_COLUMNS = {  # known only after the decision; must never be inputs
     "played_uci", "played_win_pct", "played_in_multipv", "is_best", "is_capture", "is_recapture",
     "eval_after_white_cp", "eval_after_white_mate", *TARGETS,
 }  # fmt: skip
+
+
+def split_expr(cfg: PipelineConfig) -> pl.Expr:
+    """ "train", "valid" or "test" by a hash of the game id: all decisions of a game stay together,
+    and a game keeps its split when more data is added."""
+
+    def assign(game_id: str) -> str:
+        digest = hashlib.blake2b(f"{cfg.seed}:{game_id}".encode(), digest_size=8).digest()
+        u = int.from_bytes(digest) / 2**64
+        if u < cfg.split.test_share:
+            return "test"
+        return "valid" if u < cfg.split.test_share + cfg.split.valid_share else "train"
+
+    return pl.col("game_id").map_elements(assign, return_dtype=pl.String).alias("split")
+
+
+def servable_expr(cfg: PipelineConfig) -> pl.Expr:
+    """Decisions on the kind of positions the Trainer serves."""
+    return pl.col("category").cast(pl.String).is_in(TRAINABLE) & pl.col("position_state").cast(
+        pl.String
+    ).is_in(cfg.trainer.position_states)
 
 
 def training_table(obs: pl.LazyFrame, features: pl.LazyFrame, human: pl.LazyFrame) -> pl.LazyFrame:

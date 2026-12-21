@@ -222,6 +222,28 @@ class TargetConfig(_Strict):
     source_rating_window: PositiveInt
 
 
+class SplitConfig(_Strict):
+    valid_share: float = Field(gt=0, lt=1)
+    test_share: float = Field(gt=0, lt=1)
+
+
+class M1Config(_Strict):
+    learning_rate: float = Field(gt=0)
+    num_leaves: PositiveInt
+    min_data_in_leaf: PositiveInt
+    feature_fraction: float = Field(gt=0, le=1)
+    max_rounds: PositiveInt
+    early_stopping_rounds: PositiveInt
+    threads: PositiveInt
+    time_grid_s: list[float] = Field(min_length=2)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.time_grid_s != sorted(set(self.time_grid_s)) or self.time_grid_s[0] <= 0:
+            raise ValueError("m1.time_grid_s must be positive and strictly increasing")
+        return self
+
+
 PositionState = Literal["losing", "balanced", "winning"]
 
 
@@ -249,6 +271,8 @@ class PipelineConfig(_Strict):
     budget: BudgetConfig
     target: TargetConfig
     trainer: TrainerConfig
+    split: SplitConfig
+    m1: M1Config
 
     @model_validator(mode="after")
     def _check(self) -> Self:

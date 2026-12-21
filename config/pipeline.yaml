@@ -123,3 +123,19 @@ trainer:
   budget_model: m0             # which model's budgets the app serves
   min_candidates: 50           # unseen positions wanted per category; the source rating window
                                # around the target widens until it holds this many
+
+split:                         # train / validation / test, by game (never by single decisions)
+  valid_share: 0.15
+  test_share: 0.15
+
+m1:                            # gradient-boosted trees: success model and thinking-time model
+  learning_rate: 0.05
+  num_leaves: 63
+  min_data_in_leaf: 200
+  feature_fraction: 0.8
+  max_rounds: 2000
+  early_stopping_rounds: 50
+  threads: 12
+  # Times at which "has the player moved by now?" is asked. Clocks have whole seconds, so
+  # half seconds separate the recorded values cleanly.
+  time_grid_s: [1.5, 2.5, 3.5, 4.5, 6.5, 8.5, 11.5, 15.5, 20.5, 30.5, 45.5, 60.5, 90.5, 180.5]
