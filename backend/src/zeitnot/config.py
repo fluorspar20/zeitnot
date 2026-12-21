@@ -244,6 +244,10 @@ class M1Config(_Strict):
         return self
 
 
+class HumanMovesConfig(_Strict):
+    reference_ratings: list[PositiveInt] = Field(min_length=1)
+
+
 class NetworkConfig(_Strict):
     hidden: PositiveInt
     dropout: float = Field(ge=0, lt=1)
@@ -267,6 +271,14 @@ class M2bConfig(NetworkConfig):
         if self.giveup_speeds != sorted(set(self.giveup_speeds)) or self.giveup_speeds[0] < 0:
             raise ValueError("m2b.giveup_speeds must be non-negative and strictly increasing")
         return self
+
+
+class M3Config(_Strict):
+    steps: PositiveInt
+    learning_rate: float = Field(gt=0)
+    batch_players: PositiveInt
+    quadrature: PositiveInt
+    posterior_samples: PositiveInt
 
 
 PositionState = Literal["losing", "balanced", "winning"]
@@ -296,10 +308,12 @@ class PipelineConfig(_Strict):
     budget: BudgetConfig
     target: TargetConfig
     trainer: TrainerConfig
+    human_moves: HumanMovesConfig
     split: SplitConfig
     m1: M1Config
     m2: M2Config
     m2b: M2bConfig
+    m3: M3Config
 
     @model_validator(mode="after")
     def _check(self) -> Self:

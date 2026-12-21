@@ -20,7 +20,7 @@ from pathlib import Path
 import polars as pl
 
 from zeitnot.config import PipelineConfig
-from zeitnot.positions.categories import TRAINABLE
+from zeitnot.positions.categories import servable_expr
 from zeitnot.positions.features import POSITION_FEATURES
 from zeitnot.positions.human_moves import HUMAN_FEATURES, RATING_FEATURES
 
@@ -62,13 +62,6 @@ def split_expr(cfg: PipelineConfig) -> pl.Expr:
         return "valid" if u < cfg.split.test_share + cfg.split.valid_share else "train"
 
     return pl.col("game_id").map_elements(assign, return_dtype=pl.String).alias("split")
-
-
-def servable_expr(cfg: PipelineConfig) -> pl.Expr:
-    """Decisions on the kind of positions the Trainer serves."""
-    return pl.col("category").cast(pl.String).is_in(TRAINABLE) & pl.col("position_state").cast(
-        pl.String
-    ).is_in(cfg.trainer.position_states)
 
 
 def training_table(obs: pl.LazyFrame, features: pl.LazyFrame, human: pl.LazyFrame) -> pl.LazyFrame:

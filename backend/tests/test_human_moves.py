@@ -4,7 +4,13 @@ import chess
 import polars as pl
 import pytest
 
-from zeitnot.positions.human_moves import HISTORY, build_features, build_requests
+from zeitnot.positions.human_moves import (
+    HISTORY,
+    build_features,
+    build_requests,
+    reference_features,
+    reference_requests,
+)
 
 GAME = [
     "e2e4", "c7c5", "g1f3", "d7d6", "d2d4", "c5d4", "f3d4", "g8f6", "b1c3", "a7a6", "f1e2", "e7e5",
@@ -93,3 +99,33 @@ def test_missing_predictions_are_an_error() -> None:
     only_now = predictions().filter(pl.col("request_id") == 1)
     with pytest.raises(ValueError, match="incomplete"):
         build_features(obs(4), labels(), r, only_now, tau=5.0)
+
+
+def test_reference_ratings_by_hand() -> None:
+    asked = pl.LazyFrame({
+        "request_id": [0, 1, 2], "game_id": ["g", "g", "h"], "ply": [4, 4, 6],
+        "kind": ["before", "now", "now"], "fens": [["x"], ["x", "y"], ["z"]],
+        "self_elo": [900, 900, 900], "oppo_elo": [950, 950, 950],
+    })  # fmt: skip
+    wanted = pl.LazyFrame({
+        "game_id": ["g"], "ply": [4], "position_id": [7], "best_uci": ["e2e4"],
+    })  # fmt: skip
+    r = reference_requests(asked, wanted, [1100, 2100])
+    assert r.select("request_id", "ply", "self_elo", "oppo_elo").rows() == [
+        (0, 4, 1100, 1100), (1, 4, 2100, 2100)
+    ]  # fmt: skip
+    assert r["fens"].to_list() == [["x", "y"]] * 2
+    lines = pl.LazyFrame({"position_id": [7], "lines": [[
+        {"uci": "e2e4", "win_pct": 60.0}, {"uci": "d2d4", "win_pct": 57.0},
+        {"uci": "a2a3", "win_pct": 40.0},
+    ]]})  # fmt: skip
+    moves = ["e2e4", "d2d4", "a2a3"]
+    guesses = pl.LazyFrame({
+        "request_id": [0, 1], "uci": [moves, moves], "p": [[0.2, 0.3, 0.5], [0.6, 0.3, 0.1]],
+    })  # fmt: skip
+    f = reference_features(wanted, lines, r.lazy(), guesses, tau=5.0).row(0, named=True)
+    assert f["human_p_best_1100"] == pytest.approx(0.2)
+    assert f["human_p_acceptable_1100"] == pytest.approx(0.5)
+    assert f["human_p_top_1100"] == pytest.approx(0.5)
+    assert f["human_p_acceptable_2100"] == pytest.approx(0.9)
+    assert f["human_entropy_2100"] < f["human_entropy_1100"]

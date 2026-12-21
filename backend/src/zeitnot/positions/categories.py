@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import polars as pl
 
-from zeitnot.config import CategoriesConfig
+from zeitnot.config import CategoriesConfig, PipelineConfig
 
 CATEGORIES = [
     "forced",
@@ -72,3 +72,10 @@ def category_expr(cfg: CategoriesConfig) -> pl.Expr:
         .otherwise(pl.lit("quiet"))
         .cast(pl.Enum(CATEGORIES))
     )
+
+
+def servable_expr(cfg: PipelineConfig) -> pl.Expr:
+    """Decisions on the kind of positions the Trainer serves."""
+    return pl.col("category").cast(pl.String).is_in(TRAINABLE) & pl.col("position_state").cast(
+        pl.String
+    ).is_in(cfg.trainer.position_states)

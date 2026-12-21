@@ -124,6 +124,11 @@ trainer:
   min_candidates: 50           # unseen positions wanted per category; the source rating window
                                # around the target widens until it holds this many
 
+human_moves:
+  # Fixed ratings at which every servable position is also shown to Maia-3, for features that
+  # describe the position alone.
+  reference_ratings: [1100, 2100]
+
 split:                         # train / validation / test, by game (never by single decisions)
   valid_share: 0.15
   test_share: 0.15
@@ -164,3 +169,10 @@ m2b:                           # what players do and when: competing risks (good
   # What if players who gave up would have found a good move at this multiple of the speed of
   # those still searching? 1 is the assumption of m2, 0 means they never would have.
   giveup_speeds: [0, 0.25, 0.5, 1, 2]
+
+m3:                            # speed-accuracy item response model, fitted with Pyro
+  steps: 1000
+  learning_rate: 0.02          # falls to 1/100 of this over the run
+  batch_players: 4096
+  quadrature: 7                # points per dimension when averaging over player differences
+  posterior_samples: 500

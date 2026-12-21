@@ -17,7 +17,8 @@ with this module, in three steps:
   move the reply may have been prepared on the opponent's time.
 
 The first four depend on the rating, so budgets for a target rating need predictions for
-that rating.
+that rating. ``reference-requests`` / ``reference-features`` do the same for every servable
+position at fixed ratings, which gives features of the position alone.
 """
 
 from __future__ import annotations
@@ -33,8 +34,9 @@ from typing import Any
 import chess
 import polars as pl
 
-from zeitnot.config import get_settings
+from zeitnot.config import PipelineConfig, get_settings
 from zeitnot.data.parts import write_atomic_json, write_parquet_atomic
+from zeitnot.positions.categories import servable_expr
 
 log = logging.getLogger(__name__)
 
@@ -118,6 +120,63 @@ def acceptable_moves(labels: pl.LazyFrame, tau: float) -> pl.LazyFrame:
     )
 
 
+def choice_features(
+    probs: pl.LazyFrame, labels: pl.LazyFrame, tau: float, key: list[str]
+) -> pl.LazyFrame:
+    """RATING_FEATURES per ``key`` from one row per legal move (uci, p, best_uci, position_id)."""
+    choice = probs.group_by(key).agg(
+        pl.col("p").filter(pl.col("uci") == pl.col("best_uci")).sum().alias("human_p_best"),
+        pl.col("p").max().alias("human_p_top"),
+        (-(pl.col("p") * pl.col("p").clip(1e-12).log())).sum().alias("human_entropy"),
+    )
+    acceptable = (
+        probs.join(acceptable_moves(labels, tau), on=["position_id", "uci"], how="semi")
+        .group_by(key)
+        .agg(pl.col("p").sum().alias("human_p_acceptable"))
+    )
+    return choice.join(acceptable, on=key, how="left").select(*key, *RATING_FEATURES)
+
+
+def reference_requests(
+    requests: pl.LazyFrame, obs: pl.LazyFrame, ratings: list[int]
+) -> pl.DataFrame:
+    """The positions of ``obs`` once per rating, as if both players had that rating."""
+    return (
+        requests.filter(pl.col("kind") == "now")
+        .join(obs.select("game_id", "ply"), on=["game_id", "ply"], how="semi")
+        .select("game_id", "ply", "fens")
+        .sort("game_id", "ply")
+        .join(pl.LazyFrame({"self_elo": ratings}), how="cross", maintain_order="left_right")
+        .with_columns(pl.col("self_elo").alias("oppo_elo"))
+        .collect()
+        .with_row_index("request_id")
+    )
+
+
+def reference_features(
+    obs: pl.LazyFrame, labels: pl.LazyFrame, requests: pl.LazyFrame, predictions: pl.LazyFrame,
+    tau: float,
+) -> pl.DataFrame:  # fmt: skip
+    """One row per decision; columns such as ``human_p_best_1100``."""
+    key = ["game_id", "ply"]
+    probs = (
+        requests.select("request_id", *key, "self_elo")
+        .join(predictions, on="request_id", how="inner")
+        .explode("uci", "p", empty_as_null=True)
+        .join(obs.select(*key, "position_id", "best_uci"), on=key)
+    )
+    long = choice_features(probs, labels, tau, [*key, "self_elo"]).collect()
+    if any(long.null_count().row(0)):
+        raise ValueError(f"incomplete predictions: {long.null_count().to_dicts()[0]}")
+    ratings = long["self_elo"].unique().sort().to_list()
+    out = long.select(key).unique().sort(key)
+    for r in ratings:
+        part = long.filter(pl.col("self_elo") == r).drop("self_elo")
+        names = {f: f"{f}_{r}" for f in RATING_FEATURES}
+        out = out.join(part.rename(names), on=key, how="left", maintain_order="left")
+    return out
+
+
 def build_features(
     obs: pl.LazyFrame, labels: pl.LazyFrame, requests: pl.LazyFrame, predictions: pl.LazyFrame,
     tau: float,
@@ -130,28 +189,14 @@ def build_features(
         .explode("uci", "p", empty_as_null=True)
         .join(obs.select(*key, "position_id", "best_uci", "opp_prev_uci"), on=key)
     )
-    now = probs.filter(pl.col("kind") == "now")
-    choice = now.group_by(key).agg(
-        pl.col("p").filter(pl.col("uci") == pl.col("best_uci")).sum().alias("human_p_best"),
-        pl.col("p").max().alias("human_p_top"),
-        (-(pl.col("p") * pl.col("p").clip(1e-12).log())).sum().alias("human_entropy"),
-    )
-    acceptable = (
-        now.join(acceptable_moves(labels, tau), on=["position_id", "uci"], how="semi")
-        .group_by(key)
-        .agg(pl.col("p").sum().alias("human_p_acceptable"))
-    )
+    choice = choice_features(probs.filter(pl.col("kind") == "now"), labels, tau, key)
     opponent = (
         probs.filter((pl.col("kind") == "before") & (pl.col("uci") == pl.col("opp_prev_uci")))
         .group_by(key)
         .agg(pl.col("p").sum().alias("human_p_opp_move"))
     )
     out = (
-        choice.join(acceptable, on=key, how="left")
-        .join(opponent, on=key, how="left")
-        .select(*key, *HUMAN_FEATURES)
-        .sort(key)
-        .collect()
+        choice.join(opponent, on=key, how="left").select(*key, *HUMAN_FEATURES).sort(key).collect()
     )
     if any(out.null_count().row(0)):
         raise ValueError(f"incomplete predictions: {out.null_count().to_dicts()[0]}")
@@ -166,15 +211,46 @@ def _requests(args: argparse.Namespace, workers: int) -> dict[str, Any]:
     return {"requests": requests.height}
 
 
-def _features(args: argparse.Namespace, tau: float) -> dict[str, Any]:
-    folder = args.observations.parent
-    requests = pl.scan_parquet(folder / "human_requests.parquet")
-    predictions = pl.scan_parquet(folder / "human_predictions" / "part-*.parquet")
+def _finished_run(folder: Path, name: str) -> tuple[pl.LazyFrame, pl.LazyFrame]:
+    requests = pl.scan_parquet(folder / f"{name}_requests.parquet")
+    predictions = pl.scan_parquet(folder / f"{name}_predictions" / "part-*.parquet")
     n_requests, n_predictions = (
         f.select(pl.len()).collect().item() for f in (requests, predictions)
     )
     if n_requests != n_predictions:
         raise SystemExit(f"{n_predictions:,} of {n_requests:,} predictions: finish the tool's run")
+    return requests, predictions
+
+
+def _reference_requests(args: argparse.Namespace, cfg: PipelineConfig) -> dict[str, Any]:
+    folder = args.observations.parent
+    servable = pl.scan_parquet(args.observations).filter(servable_expr(cfg))
+    ratings = cfg.human_moves.reference_ratings
+    requests = reference_requests(
+        pl.scan_parquet(folder / "human_requests.parquet"), servable, ratings
+    )
+    write_parquet_atomic(requests, folder / "human_reference_requests.parquet")
+    return {"requests": requests.height, "ratings": ratings}
+
+
+def _reference_features(args: argparse.Namespace, cfg: PipelineConfig) -> dict[str, Any]:
+    folder = args.observations.parent
+    requests, predictions = _finished_run(folder, "human_reference")
+    labels = pl.scan_parquet(folder / "labels" / "part-*.parquet")
+    features = reference_features(
+        pl.scan_parquet(args.observations), labels, requests, predictions,
+        cfg.acceptability.tau_win_pct,
+    )  # fmt: skip
+    write_parquet_atomic(features, folder / "human_reference_features.parquet")
+    means = features.select(pl.exclude("game_id", "ply").mean().round(4)).row(0, named=True)
+    report = {"decisions": features.height, "means": means}
+    write_atomic_json(folder / "_human_reference_features_report.json", report)
+    return report
+
+
+def _features(args: argparse.Namespace, tau: float) -> dict[str, Any]:
+    folder = args.observations.parent
+    requests, predictions = _finished_run(folder, "human")
     obs = pl.scan_parquet(args.observations)
     labels = pl.scan_parquet(folder / "labels" / "part-*.parquet")
     features = build_features(obs, labels, requests, predictions, tau)
@@ -200,11 +276,19 @@ def _features(args: argparse.Namespace, tau: float) -> dict[str, Any]:
     return report
 
 
+STEPS = {
+    "requests": lambda args, cfg: _requests(args, args.workers),
+    "features": lambda args, cfg: _features(args, cfg.acceptability.tau_win_pct),
+    "reference-requests": _reference_requests,
+    "reference-features": _reference_features,
+}
+
+
 def main(argv: list[str] | None = None) -> int:
     settings = get_settings()
     cfg = settings.load_pipeline()
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("step", choices=["requests", "features"])
+    p.add_argument("step", choices=list(STEPS))
     p.add_argument(
         "--observations",
         type=Path,
@@ -214,9 +298,5 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--workers", type=int, default=cfg.parse.workers)
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    if args.step == "requests":
-        report = _requests(args, args.workers)
-    else:
-        report = _features(args, cfg.acceptability.tau_win_pct)
-    log.info("%s", json.dumps(report))
+    log.info("%s", json.dumps(STEPS[args.step](args, cfg)))
     return 0
