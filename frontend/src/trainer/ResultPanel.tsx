@@ -1,15 +1,6 @@
 import type { AttemptResult, Line } from '../api'
+import { categoryLabel, className } from '../labels'
 
-const CATEGORY: Record<string, string> = {
-  tactical: 'Tactical: only one or two moves keep you better',
-  defensive: 'Defensive: you are worse, and only one or two moves hold on',
-  'only-move': 'Only move: a level position with a single good move',
-  endgame: 'Endgame: few pieces left, no sharp decision',
-  'many-good-moves': 'Many good moves: most sensible moves are fine',
-  quiet: 'Quiet: no forcing play, a few moves are good',
-}
-
-export const className = (c: string) => c.charAt(0).toUpperCase() + c.slice(1)
 const seconds = (s: number) => `${s.toFixed(1)} s`
 
 export function headline(r: AttemptResult): string {
@@ -105,7 +96,7 @@ export function ResultPanel({ result: r, onNext }: Props) {
         </tbody>
       </table>
 
-      <p>{CATEGORY[r.category] ?? r.category}</p>
+      <p>{categoryLabel(r.category).join(': ')}</p>
       <p className="note">
         From a {r.source_tc_class} game by a {r.source_rating} player (
         <a href={r.source_url} target="_blank" rel="noreferrer">

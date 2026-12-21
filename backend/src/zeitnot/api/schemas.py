@@ -41,6 +41,8 @@ class SettingsLimits(BaseModel):
     rating_min: int
     rating_max: int
     target_offset_max: int
+    target_min: int  # the target is kept inside the range the budgets cover
+    target_max: int
     classes: list[str]
     categories: list[str]
 

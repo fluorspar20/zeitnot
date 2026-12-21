@@ -302,7 +302,8 @@ def test_settings_round_trip_and_apply(client: TestClient) -> None:
 
 
 def test_target_stays_inside_the_budget_grid(client: TestClient) -> None:
-    assert client.put("/api/settings", json=body(rating=2900)).json()["target_rating"] == 3000
+    out = client.put("/api/settings", json=body(rating=2900)).json()
+    assert out["target_rating"] == out["limits"]["target_max"] == 3000
 
 
 @pytest.mark.parametrize(

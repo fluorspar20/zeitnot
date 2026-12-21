@@ -62,6 +62,25 @@ th { text-align: left; font-weight: 500; font-size: 0.85rem; color: var(--muted)
 th, td { padding: 4px 8px 4px 0; border-bottom: 1px solid var(--line); }
 tr.current td { font-weight: 600; }
 
+button.push { margin-left: auto; }
+
+.settings { max-width: 640px; }
+.settings section { padding: 16px 0; border-top: 1px solid var(--line); }
+.settings h2 { font-size: 1.05rem; }
+.settings fieldset { flex-wrap: wrap; }
+.settings input[type='number'] {
+  font: inherit; width: 6em; padding: 6px 8px; color: inherit; background: none;
+  border: 1px solid var(--line); border-radius: 6px;
+}
+.settings input:invalid { border-color: var(--bad); }
+.fields { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; margin-bottom: 8px; }
+.mix { display: grid; grid-template-columns: 1fr 160px 3em; gap: 8px 16px; align-items: center; }
+.mix label { display: block; }
+.mix small { display: block; color: var(--muted); }
+.mix output { text-align: right; font-variant-numeric: tabular-nums; }
+input { accent-color: var(--accent); }
+.actions { display: flex; gap: 12px; }
+
 .note { color: var(--muted); font-size: 0.9rem; }
 .good { color: var(--good); }
 .mixed { color: var(--mixed); }

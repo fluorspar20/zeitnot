@@ -12,10 +12,15 @@ export interface Settings {
     rating_min: number
     rating_max: number
     target_offset_max: number
+    target_min: number
+    target_max: number
     classes: string[]
     categories: string[]
   }
 }
+
+/** What the user can change. */
+export type SettingsInput = Omit<Settings, 'target_rating' | 'limits'>
 
 export interface ServedPosition {
   serving_id: number
@@ -101,6 +106,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 }
 
 export const getSettings = () => request<Settings>('GET', '/settings')
+export const saveSettings = (settings: SettingsInput) =>
+  request<Settings>('PUT', '/settings', settings)
 export const nextPosition = (tcClass: string) =>
   request<ServedPosition>('POST', '/positions/next', { tc_class: tcClass })
 export const submitAttempt = (answer: Answer) =>

@@ -96,6 +96,8 @@ def _settings_out(user: User, settings: UserSettings, cfg: PipelineConfig) -> Se
             rating_min=cfg.filter.min_elo,
             rating_max=cfg.filter.max_elo,
             target_offset_max=cfg.trainer.max_target_offset,
+            target_min=cfg.budget.rating_grid.min,
+            target_max=cfg.budget.rating_grid.max,
             classes=list(cfg.time_controls.supported),
             categories=TRAINABLE,
         ),

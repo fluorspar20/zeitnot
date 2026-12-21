@@ -1,14 +1,14 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { AttemptResult, ServedPosition, Settings } from '../api'
-import { Trainer } from './Trainer'
+import { App } from '../App'
 import { ANIMATION_MS, INTRO_HOLD_MS } from './useTrainer'
 
 const SETTINGS: Settings = {
   rating: 1500, target_offset: 300, target_rating: 1800, default_class: 'blitz',
   strictness: 'median', category_mix: { quiet: 1 }, continue_after_budget: true,
   limits: {
-    rating_min: 400, rating_max: 3500, target_offset_max: 1000,
+    rating_min: 400, rating_max: 3500, target_offset_max: 1000, target_min: 400, target_max: 3000,
     classes: ['blitz', 'rapid'], categories: ['quiet'],
   },
 }
@@ -71,7 +71,7 @@ function clickSquare(square: string) {
   fireEvent.click(el)
 }
 async function open() {
-  render(<Trainer />)
+  render(<App />)
   await wait(0)
 }
 async function startThinking() {

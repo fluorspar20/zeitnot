@@ -1,10 +1,11 @@
 import { Chess } from 'chess.js'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { Arrow } from 'react-chessboard'
-import { type AttemptResult, type Settings, getSettings } from '../api'
+import type { AttemptResult, Settings } from '../api'
+import { className } from '../labels'
 import { Board } from './Board'
 import { BudgetTimer } from './BudgetTimer'
-import { ResultPanel, className } from './ResultPanel'
+import { ResultPanel } from './ResultPanel'
 import { type TrainerState, useTrainer } from './useTrainer'
 
 const BEST_ARROW = '#2e8b57'
@@ -45,25 +46,14 @@ function shownFen(state: TrainerState): string | null {
   }
 }
 
-export function Trainer() {
-  const [settings, setSettings] = useState<Settings | null>(null)
-  const [settingsError, setSettingsError] = useState<string | null>(null)
+interface Props {
+  settings: Settings
+  onOpenSettings: () => void
+}
+
+export function Trainer({ settings, onOpenSettings }: Props) {
   const [chosenClass, setChosenClass] = useState<string | null>(null)
   const { state, next, answer, resend } = useTrainer()
-
-  useEffect(() => {
-    let stale = false
-    getSettings().then(
-      (s) => !stale && setSettings(s),
-      (e: unknown) => !stale && setSettingsError(e instanceof Error ? e.message : String(e)),
-    )
-    return () => {
-      stale = true
-    }
-  }, [])
-
-  if (settingsError) return <p className="error">{settingsError}</p>
-  if (!settings) return <p className="note">Loading…</p>
 
   const tcClass = chosenClass ?? settings.default_class
   const position =
@@ -101,6 +91,9 @@ export function Trainer() {
         <span className="note" title="All ratings follow the Lichess scale">
           Target {settings.target_rating} (Lichess rating)
         </span>
+        <button type="button" className="quiet push" disabled={!between} onClick={onOpenSettings}>
+          Settings
+        </button>
       </header>
 
       <div className="layout">
@@ -135,6 +128,10 @@ export function Trainer() {
                 You get a position from a real game and a time budget: how long a{' '}
                 {settings.target_rating}-rated player needs to find a good move there. Your
                 opponent’s last move is played first, then the clock starts.
+              </p>
+              <p className="note">
+                The target is your rating ({settings.rating}) plus {settings.target_offset}. Change
+                both in Settings.
               </p>
               <button type="button" className="primary" onClick={() => void next(tcClass)}>
                 Start
