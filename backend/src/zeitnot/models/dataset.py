@@ -1,6 +1,8 @@
 """The training table: one row per decision, with every column's role stated explicitly.
 
 - position features: what the position is like (``positions.features``);
+- human-move features: what players of the mover's rating tend to play there
+  (``positions.human_moves``);
 - context features: who is playing, under which clock, and how prepared they were. The
   app replaces them with a fixed reference context when it computes a budget;
 - targets: thinking time and whether the move was acceptable.
@@ -14,6 +16,7 @@ from __future__ import annotations
 import polars as pl
 
 from zeitnot.positions.features import POSITION_FEATURES
+from zeitnot.positions.human_moves import HUMAN_FEATURES, RATING_FEATURES
 
 KEYS = ["position_id", "game_id", "month", "ply"]
 STRATA = ["tc_class", "category", "phase", "position_state"]  # for reports, not inputs
@@ -32,15 +35,16 @@ CONTEXT_FEATURES = [
     "opp_prev_time_s",
     "opp_prev_capture",
     "best_takes_last_moved",  # the best move captures the piece the opponent just moved
+    "human_p_opp_move",  # how predictable the opponent's move was
 ]
-FEATURES = POSITION_FEATURES + CONTEXT_FEATURES
+FEATURES = POSITION_FEATURES + RATING_FEATURES + CONTEXT_FEATURES
 OUTCOME_COLUMNS = {  # known only after the decision; must never be inputs
     "played_uci", "played_win_pct", "played_in_multipv", "is_best", "is_capture", "is_recapture",
     "eval_after_white_cp", "eval_after_white_mate", *TARGETS,
 }  # fmt: skip
 
 
-def training_table(obs: pl.LazyFrame, features: pl.LazyFrame) -> pl.LazyFrame:
+def training_table(obs: pl.LazyFrame, features: pl.LazyFrame, human: pl.LazyFrame) -> pl.LazyFrame:
     """Labeled decisions joined with the features of their position."""
 
     def to_square(c: str) -> pl.Expr:
@@ -48,6 +52,7 @@ def training_table(obs: pl.LazyFrame, features: pl.LazyFrame) -> pl.LazyFrame:
 
     return (
         obs.filter(pl.col("y").is_not_null())
+        .join(human.select("game_id", "ply", *HUMAN_FEATURES), on=["game_id", "ply"], how="left")
         .with_columns(
             (pl.col("mover_elo") - pl.col("opp_elo")).alias("elo_diff"),
             pl.col("prev_own_time_spent_s").alias("prev_own_time_s"),
@@ -55,6 +60,6 @@ def training_table(obs: pl.LazyFrame, features: pl.LazyFrame) -> pl.LazyFrame:
             pl.col("opp_prev_was_capture").alias("opp_prev_capture"),
             (to_square("best_uci") == to_square("opp_prev_uci")).alias("best_takes_last_moved"),
         )
-        .select(*KEYS, *STRATA, *TARGETS, WEIGHT, *CONTEXT_FEATURES)
+        .select(*KEYS, *STRATA, *TARGETS, WEIGHT, *RATING_FEATURES, *CONTEXT_FEATURES)
         .join(features.select("position_id", *POSITION_FEATURES), on="position_id", how="inner")
     )

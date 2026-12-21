@@ -1,0 +1,31 @@
+[project]
+name = "zeitnot-maia3-tool"
+version = "0.1.0"
+description = "Offline batch predictions of human chess moves with Maia-3."
+requires-python = ">=3.12,<3.13"
+license = "AGPL-3.0-only"
+dependencies = [
+    "chess>=1.11.2",
+    "huggingface-hub>=0.23",
+    "maia3",
+    "numpy>=2",
+    "polars>=1.44.2",
+    "torch==2.8.0",
+]
+
+[dependency-groups]
+dev = ["pytest>=8.0"]
+
+[tool.uv]
+package = false
+# maia3 asks for "python-chess", an alias package that only installs "chess".
+override-dependencies = ["python-chess ; sys_platform == 'never'"]
+
+[tool.uv.sources]
+maia3 = { git = "https://github.com/CSSLab/maia3.git", rev = "1e13597c42d4858b7cfd7cfdae01e297263364b2" }
+torch = { index = "pytorch-cu128" }
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true

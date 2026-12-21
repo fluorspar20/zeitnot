@@ -106,4 +106,6 @@ Frontend checks: `npm test`, `npm run lint`, `npm run typecheck`.
 ## Credits
 
 Game, puzzle and evaluation data: the [Lichess open database](https://database.lichess.org)
-(CC0). Engine: [Stockfish](https://stockfishchess.org).
+(CC0). Engine: [Stockfish](https://stockfishchess.org). Human-move
+predictions: [Maia-3](https://github.com/CSSLab/maia3), used through the separate tool in
+`tools/maia3/`, which is licensed under the AGPL-3.0.

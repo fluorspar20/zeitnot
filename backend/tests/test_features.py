@@ -11,6 +11,7 @@ from zeitnot.positions.features import (
     build,
     quality_report,
 )
+from zeitnot.positions.human_moves import HUMAN_FEATURES
 
 # White: Kg1, Qd1, Rf1, pawns f2 g2 h2. Black: Kg8, Nd5, pawns f7 g7 h7.
 FORK = "6k1/5ppp/8/3n4/8/8/5PPP/3Q1RK1 w - - 0 1"
@@ -99,13 +100,19 @@ def test_one_row_per_labeled_position() -> None:
     assert build(obs(), labels(None), workers=1)["best_is_mate"].item() is False
 
 
+def human() -> pl.LazyFrame:
+    ids = {"game_id": ["g1", "g2"], "ply": [20, 20]}
+    return pl.LazyFrame(ids | {c: [0.25, 0.75] for c in HUMAN_FEATURES})
+
+
 def test_training_table() -> None:
     f = build(obs(), labels(), workers=1)
-    t = training_table(obs(), f.lazy()).sort("game_id").collect()
+    t = training_table(obs(), f.lazy(), human()).sort("game_id").collect()
     assert t.height == 2  # the unlabeled decision is left out
     assert t["elo_diff"].to_list() == [-100, -100]
     # The same position can follow different opponent moves.
     assert t["best_takes_last_moved"].to_list() == [True, False]
+    assert t["human_p_best"].to_list() == [0.25, 0.75]
     assert set(FEATURES) <= set(t.columns)
 
 
@@ -119,7 +126,7 @@ def test_nothing_about_the_played_move_is_a_feature() -> None:
     )  # fmt: skip
 
     def inputs(o: pl.LazyFrame) -> pl.DataFrame:
-        table = training_table(o, build(o, labels(), workers=1).lazy())
+        table = training_table(o, build(o, labels(), workers=1).lazy(), human())
         return table.sort("game_id").select(FEATURES).collect()
 
     assert inputs(obs()).equals(inputs(changed))
