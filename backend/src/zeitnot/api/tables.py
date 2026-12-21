@@ -87,10 +87,42 @@ class CategoryBudget(Base):
     sparse: Mapped[bool]
 
 
+class Serving(Base):
+    """A position handed to the user, with the terms of the attempt fixed at that moment.
+
+    The selection probability can only be computed when the position is drawn, and the
+    budget must not change if settings are edited mid-attempt, so the server records both
+    here instead of trusting the client to send them back. A serving without an attempt
+    is a position the user saw and abandoned.
+    """
+
+    __tablename__ = "servings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    position_id: Mapped[str] = mapped_column(ForeignKey("positions.id"))
+    tc_class: Mapped[str] = mapped_column(String(20))
+    target_rating: Mapped[int]
+    budget_model: Mapped[str] = mapped_column(String(20))
+    strictness: Mapped[str] = mapped_column(String(10))
+    budget_s: Mapped[float]
+    mode: Mapped[str] = mapped_column(String(20))
+    propensity: Mapped[float]  # probability the serving rule picked this position
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    __table_args__ = (Index("ix_servings_seen", "user_id", "position_id"),)
+
+
 class Attempt(Base):
+    """The outcome of a serving. The serving's terms are copied so analysis needs no join.
+
+    ``move_uci`` and the grading columns are null when time ran out without a move.
+    """
+
     __tablename__ = "attempts"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    serving_id: Mapped[int] = mapped_column(ForeignKey("servings.id"), unique=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     position_id: Mapped[str] = mapped_column(ForeignKey("positions.id"), index=True)
     tc_class: Mapped[str] = mapped_column(String(20))
@@ -99,13 +131,13 @@ class Attempt(Base):
     strictness: Mapped[str] = mapped_column(String(10))
     budget_s: Mapped[float]
     time_ms: Mapped[int]
-    move_uci: Mapped[str] = mapped_column(String(5))
-    played_win_pct: Mapped[float]
-    loss_win_pct: Mapped[float]
+    move_uci: Mapped[str | None] = mapped_column(String(5))
+    played_win_pct: Mapped[float | None]
+    loss_win_pct: Mapped[float | None]
     acceptable: Mapped[bool]
     is_best: Mapped[bool]
     within_budget: Mapped[bool]
-    graded_by: Mapped[str] = mapped_column(String(10))  # "lines" | "engine"
+    graded_by: Mapped[str | None] = mapped_column(String(10))  # "lines" | "engine"
     mode: Mapped[str] = mapped_column(String(20))
-    propensity: Mapped[float]  # probability the serving rule picked this position
+    propensity: Mapped[float]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

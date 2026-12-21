@@ -1,0 +1,360 @@
+"""The Trainer API.
+
+Endpoints are plain functions (not ``async``): FastAPI runs them in a thread pool, so a
+grading search does not block other requests.
+"""
+
+from __future__ import annotations
+
+import logging
+import random
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
+from typing import Annotated
+
+import chess
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from zeitnot.api.budgets import budgets_at
+from zeitnot.api.db import make_engine, session_factory, sessions
+from zeitnot.api.grading import (
+    EngineUnavailableError,
+    IllegalMoveError,
+    MoveEvaluator,
+    StockfishEvaluator,
+    grade_move,
+)
+from zeitnot.api.schemas import (
+    AttemptIn,
+    AttemptOut,
+    ClassBudget,
+    Line,
+    NextIn,
+    ServedPosition,
+    SettingsIn,
+    SettingsLimits,
+    SettingsOut,
+)
+from zeitnot.api.selection import pick_position
+from zeitnot.api.tables import Attempt, Position, Serving, User, UserSettings
+from zeitnot.config import PipelineConfig, get_settings
+from zeitnot.engine.stockfish import StockfishNotFoundError, find_stockfish
+from zeitnot.positions.categories import TRAINABLE
+
+log = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/api")
+
+
+# --- dependencies ------------------------------------------------------------
+
+
+def _session(request: Request) -> Iterator[Session]:
+    yield from sessions(request.app.state.sessions)
+
+
+def _cfg(request: Request) -> PipelineConfig:
+    return request.app.state.cfg
+
+
+Db = Annotated[Session, Depends(_session)]
+Cfg = Annotated[PipelineConfig, Depends(_cfg)]
+
+
+def _user(db: Db) -> User:
+    user = db.scalars(select(User).order_by(User.id)).first()
+    if user is None:
+        raise HTTPException(503, "The database is empty: run scripts/load_app_db.py first")
+    return user
+
+
+CurrentUser = Annotated[User, Depends(_user)]
+
+
+# --- settings ----------------------------------------------------------------
+
+
+def target_rating(user: User, settings: UserSettings, cfg: PipelineConfig) -> int:
+    """Rating + offset, kept inside the range the budgets cover."""
+    grid = cfg.budget.rating_grid
+    return max(grid.min, min(grid.max, user.rating + settings.target_offset))
+
+
+def _settings_out(user: User, settings: UserSettings, cfg: PipelineConfig) -> SettingsOut:
+    return SettingsOut(
+        rating=user.rating,
+        target_offset=settings.target_offset,
+        target_rating=target_rating(user, settings, cfg),
+        default_class=settings.default_class,
+        strictness=settings.strictness,
+        category_mix=settings.category_mix,
+        continue_after_budget=settings.continue_after_budget,
+        limits=SettingsLimits(
+            rating_min=cfg.filter.min_elo,
+            rating_max=cfg.filter.max_elo,
+            target_offset_max=cfg.trainer.max_target_offset,
+            classes=list(cfg.time_controls.supported),
+            categories=TRAINABLE,
+        ),
+    )
+
+
+def _check_class(tc_class: str, cfg: PipelineConfig) -> None:
+    if tc_class not in cfg.time_controls.supported:
+        raise HTTPException(422, f"unsupported time-control class {tc_class!r}")
+
+
+@router.get("/settings")
+def read_settings(db: Db, user: CurrentUser, cfg: Cfg) -> SettingsOut:
+    return _settings_out(user, db.get_one(UserSettings, user.id), cfg)
+
+
+@router.put("/settings")
+def write_settings(body: SettingsIn, db: Db, user: CurrentUser, cfg: Cfg) -> SettingsOut:
+    _check_class(body.default_class, cfg)
+    if not cfg.filter.min_elo <= body.rating <= cfg.filter.max_elo:
+        raise HTTPException(
+            422, f"rating must be between {cfg.filter.min_elo} and {cfg.filter.max_elo}"
+        )
+    if not 0 <= body.target_offset <= cfg.trainer.max_target_offset:
+        raise HTTPException(
+            422, f"target_offset must be between 0 and {cfg.trainer.max_target_offset}"
+        )
+    settings = db.get_one(UserSettings, user.id)
+    user.rating = body.rating
+    for name, value in body.model_dump(exclude={"rating"}).items():
+        setattr(settings, name, value)
+    db.commit()
+    return _settings_out(user, settings, cfg)
+
+
+# --- trainer -----------------------------------------------------------------
+
+
+@router.post("/positions/next")
+def next_position(
+    body: NextIn, request: Request, db: Db, user: CurrentUser, cfg: Cfg
+) -> ServedPosition:
+    """Draw a position and record the serving. POST, because every call has that effect."""
+    settings = db.get_one(UserSettings, user.id)
+    tc_class = body.tc_class or settings.default_class
+    _check_class(tc_class, cfg)
+    target = target_rating(user, settings, cfg)
+    pick = pick_position(
+        db,
+        request.app.state.rng,
+        user_id=user.id,
+        target=target,
+        mix=settings.category_mix,
+        window=cfg.target.source_rating_window,
+        min_candidates=cfg.trainer.min_candidates,
+        max_half_width=cfg.filter.max_elo - cfg.filter.min_elo,
+    )
+    if pick is None:
+        raise HTTPException(404, "No unseen positions left for this category mix")
+    position = pick.position
+    budget = budgets_at(db, cfg.trainer.budget_model, position.category, target).get(tc_class)
+    if budget is None:
+        raise HTTPException(503, "No budgets loaded: run scripts/load_app_db.py first")
+    serving = Serving(
+        user_id=user.id,
+        position_id=position.id,
+        tc_class=tc_class,
+        target_rating=target,
+        budget_model=cfg.trainer.budget_model,
+        strictness=settings.strictness,
+        budget_s=budget.seconds(settings.strictness),
+        mode="mix",
+        propensity=pick.propensity,
+    )
+    db.add(serving)
+    db.commit()
+    return ServedPosition(
+        serving_id=serving.id,
+        fen=position.fen,
+        prev_fen=position.prev_fen,
+        opp_prev_uci=position.opp_prev_uci,
+        move_number=position.move_number,
+        side=position.side,
+        tc_class=tc_class,
+        target_rating=target,
+        strictness=serving.strictness,
+        budget_s=serving.budget_s,
+        grace_s=cfg.budget.grace_s,
+        continue_after_budget=settings.continue_after_budget,
+    )
+
+
+def _within(move_uci: str | None, time_ms: int, budget_s: float, cfg: PipelineConfig) -> bool:
+    return move_uci is not None and time_ms / 1000 <= budget_s + cfg.budget.grace_s
+
+
+def _find_attempt(db: Session, serving_id: int) -> Attempt | None:
+    return db.scalars(select(Attempt).where(Attempt.serving_id == serving_id)).first()
+
+
+def _replay(attempt: Attempt, body: AttemptIn, move_uci: str | None) -> Attempt:
+    """A resent request gets the stored result; a different answer is refused."""
+    if (attempt.move_uci, attempt.time_ms) != (move_uci, body.time_ms):
+        raise HTTPException(409, "This position has already been answered")
+    return attempt
+
+
+@router.post("/attempts")
+def submit_attempt(
+    body: AttemptIn, request: Request, db: Db, user: CurrentUser, cfg: Cfg
+) -> AttemptOut:
+    serving = db.get(Serving, body.serving_id)
+    if serving is None or serving.user_id != user.id:
+        raise HTTPException(404, "Unknown serving")
+    position = db.get_one(Position, serving.position_id)
+
+    grade = None
+    if body.move_uci is not None:
+        evaluator: MoveEvaluator = request.app.state.evaluator
+        try:
+            grade = grade_move(
+                position.fen, body.move_uci, position.lines, evaluator, cfg.acceptability
+            )
+        except IllegalMoveError as e:
+            raise HTTPException(422, str(e)) from e
+        except EngineUnavailableError as e:
+            raise HTTPException(503, str(e)) from e
+    move_uci = grade.move_uci if grade else None
+
+    attempt = _find_attempt(db, serving.id)
+    if attempt is not None:
+        return _attempt_out(db, _replay(attempt, body, move_uci), position, cfg)
+    attempt = Attempt(
+        serving_id=serving.id,
+        user_id=user.id,
+        position_id=position.id,
+        tc_class=serving.tc_class,
+        target_rating=serving.target_rating,
+        budget_model=serving.budget_model,
+        strictness=serving.strictness,
+        budget_s=serving.budget_s,
+        time_ms=body.time_ms,
+        move_uci=move_uci,
+        played_win_pct=grade.played_win_pct if grade else None,
+        loss_win_pct=grade.loss_win_pct if grade else None,
+        acceptable=grade is not None and grade.acceptable,
+        is_best=grade is not None and grade.is_best,
+        within_budget=_within(move_uci, body.time_ms, serving.budget_s, cfg),
+        graded_by=grade.graded_by if grade else None,
+        mode=serving.mode,
+        propensity=serving.propensity,
+    )
+    db.add(attempt)
+    try:
+        db.commit()
+    except IntegrityError:  # the same request arrived twice at once; the other one won
+        db.rollback()
+        stored = _find_attempt(db, body.serving_id)
+        if stored is None:
+            raise
+        attempt = _replay(stored, body, move_uci)
+    return _attempt_out(db, attempt, position, cfg)
+
+
+def _verdict(attempt: Attempt) -> str:
+    if attempt.move_uci is None:
+        return "no-move"
+    if attempt.is_best:
+        return "best"
+    return "acceptable" if attempt.acceptable else "inaccurate"
+
+
+def _attempt_out(
+    db: Session, attempt: Attempt, position: Position, cfg: PipelineConfig
+) -> AttemptOut:
+    board = chess.Board(position.fen)
+
+    def san(uci: str) -> str:
+        return board.san(chess.Move.from_uci(uci))
+
+    budgets = {}
+    table = budgets_at(db, attempt.budget_model, position.category, attempt.target_rating)
+    for tc_class in cfg.time_controls.supported:
+        if (b := table.get(tc_class)) is None:
+            continue
+        # The class being trained keeps the budget the user was shown.
+        served = tc_class == attempt.tc_class
+        seconds = attempt.budget_s if served else b.seconds(attempt.strictness)
+        budgets[tc_class] = ClassBudget(
+            budget_s=seconds,
+            within=_within(attempt.move_uci, attempt.time_ms, seconds, cfg),
+            solve_rate=b.p_inf,
+            sparse=b.sparse,
+        )
+    best = position.lines[0]["win_pct"]
+    ply = 2 * (position.move_number - 1) + (position.side == "b")
+    return AttemptOut(
+        attempt_id=attempt.id,
+        verdict=_verdict(attempt),
+        move_uci=attempt.move_uci,
+        move_san=san(attempt.move_uci) if attempt.move_uci else None,
+        played_win_pct=attempt.played_win_pct,
+        loss_win_pct=attempt.loss_win_pct,
+        acceptable=attempt.acceptable,
+        is_best=attempt.is_best,
+        graded_by=attempt.graded_by,
+        time_ms=attempt.time_ms,
+        tc_class=attempt.tc_class,
+        target_rating=attempt.target_rating,
+        within_budget=attempt.within_budget,
+        budgets=budgets,
+        category=position.category,
+        phase=position.phase,
+        lines=[
+            Line(
+                **line,
+                san=san(line["uci"]),
+                acceptable=best - line["win_pct"] <= cfg.acceptability.tau_win_pct,
+            )
+            for line in position.lines
+        ],
+        source_url=f"https://lichess.org/{position.source_game_id}#{ply}",
+        source_rating=position.source_rating,
+        source_tc_class=position.source_tc_class,
+    )
+
+
+# --- application -------------------------------------------------------------
+
+
+def create_app(
+    *,
+    url: str | None = None,
+    cfg: PipelineConfig | None = None,
+    evaluator: MoveEvaluator | None = None,
+    rng: random.Random | None = None,
+) -> FastAPI:
+    """Build the app; the arguments replace the defaults in tests."""
+    settings = get_settings()
+    cfg = cfg or settings.load_pipeline()
+    if evaluator is None:
+        try:
+            path = find_stockfish(settings)
+        except StockfishNotFoundError as e:
+            log.warning("%s; only moves among the stored engine lines can be graded", e)
+            path = None
+        evaluator = StockfishEvaluator(path, cfg.engine, cfg.acceptability)
+    engine = make_engine(url or str(settings.database_url))
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        yield
+        evaluator.close()
+        engine.dispose()
+
+    app = FastAPI(title="Zeitnot", lifespan=lifespan)
+    app.state.cfg = cfg
+    app.state.sessions = session_factory(engine)
+    app.state.evaluator = evaluator
+    app.state.rng = rng or random.Random()  # unseeded: a restart must not repeat the same draws
+    app.include_router(router)
+    return app

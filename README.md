@@ -6,8 +6,8 @@ Zeitnot is a chess training platform for players who find good moves when they h
 time, but play worse — or lose on time — when the clock gets short. It trains one
 skill: **finding a good move within the time a stronger player would need.**
 
-> **Status:** early development. The data pipeline is being built; the training app is
-> not usable yet.
+> **Status:** early development. The data pipeline and the Trainer's backend work; the
+> user interface is being built.
 
 ## The idea
 
@@ -85,6 +85,12 @@ Build the Trainer's inputs and load them into it:
 uv run python ../scripts/build_budgets.py   # time budgets per category, rating and time control
 uv run python ../scripts/build_pool.py      # the positions the Trainer serves
 uv run python ../scripts/load_app_db.py     # apply migrations, load positions and budgets
+```
+
+Run the Trainer API (http://127.0.0.1:8000, interactive docs at `/docs`):
+
+```
+uv run python ../scripts/serve_api.py
 ```
 
 ## Credits

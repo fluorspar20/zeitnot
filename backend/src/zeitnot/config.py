@@ -228,6 +228,9 @@ PositionState = Literal["losing", "balanced", "winning"]
 class TrainerConfig(_Strict):
     position_states: list[PositionState] = Field(min_length=1)
     default_rating: PositiveInt
+    max_target_offset: PositiveInt
+    budget_model: str
+    min_candidates: PositiveInt
 
 
 class PipelineConfig(_Strict):

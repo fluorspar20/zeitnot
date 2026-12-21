@@ -2,14 +2,16 @@ from pathlib import Path
 
 import polars as pl
 import pytest
+from alembic import command
 from alembic.autogenerate import compare_metadata
+from alembic.config import Config
 from alembic.migration import MigrationContext
 from sqlalchemy import Engine, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from zeitnot.api.db import make_engine
-from zeitnot.api.load import ensure_user, load_budgets, load_positions, migrate, run
+from zeitnot.api.load import ALEMBIC_INI, ensure_user, load_budgets, load_positions, migrate, run
 from zeitnot.api.tables import Attempt, Base, CategoryBudget, Position, User, UserSettings
 from zeitnot.config import REPO_ROOT, PipelineConfig
 from zeitnot.positions.pool import POOL_COLUMNS
@@ -62,6 +64,28 @@ def test_migrations_match_the_table_definitions(engine: Engine) -> None:
     with engine.connect() as conn:
         diff = compare_metadata(MigrationContext.configure(conn), Base.metadata)
     assert diff == []
+
+
+def test_servings_migration_refuses_to_lose_attempts(url: str) -> None:
+    alembic = Config(str(ALEMBIC_INI))
+    alembic.set_main_option("sqlalchemy.url", url)
+    alembic.attributes["configure_logger"] = False
+    command.upgrade(alembic, "0001")
+    engine = make_engine(url)
+    with engine.begin() as conn:
+        conn.exec_driver_sql("PRAGMA foreign_keys = OFF")
+        conn.exec_driver_sql(
+            "INSERT INTO attempts VALUES (1, 1, 'A', 'blitz', 1800, 'm0', 'median', 5, 4000,"
+            " 'e2e4', 50, 0, 1, 1, 1, 'lines', 'mix', 0.1, '2026-12-01')"
+        )
+    with pytest.raises(RuntimeError, match="not empty"):
+        command.upgrade(alembic, "head")
+    with engine.begin() as conn:
+        conn.exec_driver_sql("DELETE FROM attempts")
+    command.upgrade(alembic, "head")  # nothing was left half-done
+    command.downgrade(alembic, "0001")
+    command.upgrade(alembic, "head")
+    engine.dispose()
 
 
 def test_positions_upsert_and_deactivate(engine: Engine) -> None:

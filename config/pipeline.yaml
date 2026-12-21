@@ -119,3 +119,7 @@ target:
 trainer:
   position_states: [balanced]  # serve only positions not already decided
   default_rating: 1500         # Lichess default for a new user without a rating
+  max_target_offset: 1000      # largest target offset a user can set
+  budget_model: m0             # which model's budgets the app serves
+  min_candidates: 50           # unseen positions wanted per category; the source rating window
+                               # around the target widens until it holds this many

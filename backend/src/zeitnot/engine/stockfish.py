@@ -35,11 +35,21 @@ def find_stockfish(settings: Settings) -> Path:
     return candidates[0]
 
 
-@contextmanager
-def open_engine(path: Path, cfg: EngineConfig) -> Iterator[chess.engine.SimpleEngine]:
+def new_engine(path: Path, cfg: EngineConfig) -> chess.engine.SimpleEngine:
+    """Start a configured engine; the caller must close it."""
     engine = chess.engine.SimpleEngine.popen_uci(str(path))
     try:
         engine.configure({"Threads": cfg.threads_per_worker, "Hash": cfg.hash_mb_per_worker})
+    except BaseException:
+        engine.close()
+        raise
+    return engine
+
+
+@contextmanager
+def open_engine(path: Path, cfg: EngineConfig) -> Iterator[chess.engine.SimpleEngine]:
+    engine = new_engine(path, cfg)
+    try:
         yield engine
     finally:
         engine.quit()

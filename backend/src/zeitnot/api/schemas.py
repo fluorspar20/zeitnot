@@ -1,0 +1,122 @@
+"""Request and response bodies of the API."""
+
+from __future__ import annotations
+
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from zeitnot.positions.categories import TRAINABLE
+
+Strictness = Literal["median", "strict"]
+Weight = Annotated[float, Field(ge=0, allow_inf_nan=False)]
+MAX_TIME_MS = 24 * 3600 * 1000  # sanity bound
+
+
+class _In(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class SettingsIn(_In):
+    rating: int  # Lichess scale
+    target_offset: int
+    default_class: str
+    strictness: Strictness
+    category_mix: dict[str, Weight]  # relative weights; missing categories are off
+    continue_after_budget: bool
+
+    @field_validator("category_mix")
+    @classmethod
+    def _mix(cls, mix: dict[str, float]) -> dict[str, float]:
+        if unknown := set(mix) - set(TRAINABLE):
+            raise ValueError(f"unknown categories: {sorted(unknown)}")
+        if not any(mix.values()):
+            raise ValueError("at least one category needs a positive weight")
+        return {c: mix.get(c, 0.0) for c in TRAINABLE}
+
+
+class SettingsLimits(BaseModel):
+    """What the settings form may offer."""
+
+    rating_min: int
+    rating_max: int
+    target_offset_max: int
+    classes: list[str]
+    categories: list[str]
+
+
+class SettingsOut(BaseModel):
+    rating: int
+    target_offset: int
+    target_rating: int
+    default_class: str
+    strictness: Strictness
+    category_mix: dict[str, float]
+    continue_after_budget: bool
+    limits: SettingsLimits
+
+
+class NextIn(_In):
+    tc_class: str | None = None  # default: the class in the settings
+
+
+class ServedPosition(BaseModel):
+    """What the user may see before moving: nothing about the category or the engine lines."""
+
+    serving_id: int
+    fen: str
+    prev_fen: str  # before the opponent's last move, to animate it
+    opp_prev_uci: str
+    move_number: int
+    side: Literal["w", "b"]
+    tc_class: str
+    target_rating: int
+    strictness: Strictness
+    budget_s: float
+    grace_s: float
+    continue_after_budget: bool
+
+
+class AttemptIn(_In):
+    serving_id: int
+    move_uci: str | None = None  # null: time ran out without a move
+    time_ms: int = Field(ge=0, le=MAX_TIME_MS)
+
+
+class Line(BaseModel):
+    uci: str
+    san: str
+    cp: int | None
+    mate: int | None
+    win_pct: float
+    acceptable: bool
+
+
+class ClassBudget(BaseModel):
+    budget_s: float
+    within: bool  # a move was made in this budget (plus the grace period)
+    solve_rate: float  # share of target-rated players who find an acceptable move
+    sparse: bool  # budget rests on little data
+
+
+class AttemptOut(BaseModel):
+    attempt_id: int
+    verdict: Literal["best", "acceptable", "inaccurate", "no-move"]
+    move_uci: str | None
+    move_san: str | None
+    played_win_pct: float | None
+    loss_win_pct: float | None
+    acceptable: bool
+    is_best: bool
+    graded_by: Literal["lines", "engine"] | None
+    time_ms: int
+    tc_class: str
+    target_rating: int
+    within_budget: bool
+    budgets: dict[str, ClassBudget]  # per time-control class
+    category: str
+    phase: str
+    lines: list[Line]
+    source_url: str  # the source game on Lichess, at this position
+    source_rating: int
+    source_tc_class: str
