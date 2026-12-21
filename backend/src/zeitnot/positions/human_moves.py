@@ -224,7 +224,9 @@ def _finished_run(folder: Path, name: str) -> tuple[pl.LazyFrame, pl.LazyFrame]:
 
 def _reference_requests(args: argparse.Namespace, cfg: PipelineConfig) -> dict[str, Any]:
     folder = args.observations.parent
-    servable = pl.scan_parquet(args.observations).filter(servable_expr(cfg))
+    servable = pl.scan_parquet(args.observations)
+    if not args.all_positions:
+        servable = servable.filter(servable_expr(cfg))
     ratings = cfg.human_moves.reference_ratings
     requests = reference_requests(
         pl.scan_parquet(folder / "human_requests.parquet"), servable, ratings
@@ -296,6 +298,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument("--moves", type=Path, help="default: <observations folder>/../moves")
     p.add_argument("--workers", type=int, default=cfg.parse.workers)
+    p.add_argument(
+        "--all-positions",
+        action="store_true",
+        help="reference-requests: also positions the Trainer would not serve",
+    )
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     log.info("%s", json.dumps(STEPS[args.step](args, cfg)))

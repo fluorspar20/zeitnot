@@ -88,3 +88,50 @@ def metrics(
         "calibration_error": round(float(np.mean(list(gaps.values()))), 4),
         "calibration_by_time": gaps,
     }
+
+
+def share_found_by(ratio: np.ndarray, found: np.ndarray) -> tuple[float, float]:
+    """Kaplan-Meier share of finds with ``ratio`` <= 1, and its standard error (Greenwood).
+
+    With ratio = time / budget this is the share of players who find a move within their
+    own budget. If the budgets are right for every decision, the ratio says nothing about
+    the kind of decision, so the estimate holds within any subgroup even when hard
+    positions are given up more often. For wrong budgets it shows a gap, whose exact size
+    depends on who gives up.
+    """
+    order = np.lexsort((~found, ratio))  # finds before failures at equal times
+    ratio, found = ratio[order], found[order]
+    at_risk = len(ratio) - np.arange(len(ratio))
+    use = found & (ratio <= 1)
+    share = 1 - np.prod(1 - 1 / at_risk[use])
+    n = at_risk[use].astype(float)
+    variance = np.sum(1 / (n * np.maximum(n - 1, 1)))
+    return float(share), float((1 - share) * np.sqrt(variance))
+
+
+def integrated_brier(
+    curves: np.ndarray, t: np.ndarray, found: np.ndarray, grid: np.ndarray, group: np.ndarray,
+    *, floor: float = 0.05,
+) -> float:  # fmt: skip
+    """Brier score of the find curves over log time up to 30 s. Failures leave the sample at
+    their time; the others are weighted up for them (inverse probability of censoring),
+    estimated within ``group``."""
+    use = grid <= 31
+    grid, curves = grid[use], curves[:, use]
+    before, at_grid = np.ones(len(t)), np.ones((len(t), len(grid)))
+    for g in np.unique(group):
+        i = np.flatnonzero(group == g)
+        times = np.unique(t[i])
+        gave_up = np.array([(~found[i] & (t[i] == x)).sum() for x in times])
+        # Finds at the same time come first, so they no longer count as still searching.
+        at_risk = np.array([(t[i] > x).sum() for x in times]) + gave_up
+        kept = np.cumprod(1 - gave_up / np.maximum(at_risk, 1))
+        kept = np.concatenate([[1.0], kept])
+        before[i] = kept[np.searchsorted(times, t[i], side="left")]
+        at_grid[i] = kept[np.searchsorted(times, grid, side="right")]
+    t = t[:, None]
+    done = (t <= grid) & found[:, None]
+    score = np.where(done, (1 - curves) ** 2 / np.maximum(before, floor)[:, None], 0.0)
+    score += np.where(t > grid, curves**2 / np.maximum(at_grid, floor), 0.0)
+    log_t = np.log(grid)
+    return float(np.trapezoid(score.mean(axis=0), log_t) / (log_t[-1] - log_t[0]))

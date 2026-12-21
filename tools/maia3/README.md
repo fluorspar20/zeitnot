@@ -21,6 +21,11 @@ game, oldest first, the last one being the position to predict), `self_elo`, `op
 Output: `OUT_DIR/part-NNNNN.parquet` with `request_id`, `uci` and `p` (lists, most likely
 move first). A stopped run continues where it left off.
 
+`ponder.py REQUESTS.parquet OUT.parquet` does the same for thinking times, with the extra
+input columns `base_s`, `increment_s` and `clock_s` (the mover's clock). It uses an
+undocumented checkpoint (109 MB) and writes a `time_score` that orders decisions by expected
+thinking time; it is not in seconds.
+
 The model weights are downloaded from Hugging Face on first use (92 MB). Maia-3 was trained
 on Lichess blitz games of players rated about 600 to 2600; ratings outside that range are
 extrapolated.

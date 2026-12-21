@@ -176,3 +176,7 @@ m3:                            # speed-accuracy item response model, fitted with
   batch_players: 4096
   quadrature: 7                # points per dimension when averaging over player differences
   posterior_samples: 500
+
+validation:
+  tolerance: 0.05              # largest accepted gap between a predicted and an observed share
+  min_cell: 200                # decisions a class x category x rating cell needs to be judged

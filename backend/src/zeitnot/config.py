@@ -281,6 +281,11 @@ class M3Config(_Strict):
     posterior_samples: PositiveInt
 
 
+class ValidationConfig(_Strict):
+    tolerance: float = Field(gt=0, lt=1)
+    min_cell: PositiveInt
+
+
 PositionState = Literal["losing", "balanced", "winning"]
 
 
@@ -314,6 +319,7 @@ class PipelineConfig(_Strict):
     m2: M2Config
     m2b: M2bConfig
     m3: M3Config
+    validation: ValidationConfig
 
     @model_validator(mode="after")
     def _check(self) -> Self:
