@@ -48,6 +48,7 @@ from zeitnot.config import M2Config, PipelineConfig, get_settings
 from zeitnot.data.parts import write_atomic_json
 from zeitnot.models.dataset import FEATURES, load_splits
 from zeitnot.models.m1 import BAND, M1, group_cdf
+from zeitnot.models.networks import train_network
 from zeitnot.models.survival import kaplan_meier, metrics
 
 log = logging.getLogger(__name__)
@@ -222,38 +223,11 @@ def fit(
         t = torch.tensor(rows["time_spent_s"].to_numpy(), device=device)
         return *model.inputs(rows), t, torch.tensor(rows["y"].to_numpy(), device=device)
 
-    data, held_out = tensors(train), tensors(valid)
-
     def loss(batch: tuple[torch.Tensor, ...]) -> torch.Tensor:
         x, m, t, found = batch
         return -log_likelihood(*net(x, m), t, found, cfg.family).mean()
 
-    optimizer = torch.optim.AdamW(
-        net.parameters(), lr=cfg.learning_rate, weight_decay=cfg.weight_decay
-    )
-    best, best_epoch, state = math.inf, 0, None
-    history = []
-    for epoch in range(1, cfg.max_epochs + 1):
-        net.train()
-        order = torch.randperm(len(train), device=device)
-        for i in range(0, len(order), cfg.batch_size):
-            pick = order[i : i + cfg.batch_size]
-            optimizer.zero_grad()
-            loss(tuple(d[pick] for d in data)).backward()
-            nn.utils.clip_grad_norm_(net.parameters(), 1.0)
-            optimizer.step()
-        net.eval()
-        with torch.inference_mode():
-            value = loss(held_out).item()
-        history.append(round(value, 4))
-        if value < best - 1e-5:
-            best, best_epoch = value, epoch
-            state = {k: v.detach().clone() for k, v in net.state_dict().items()}
-        elif epoch - best_epoch >= cfg.patience:
-            break
-    assert state is not None, "training never produced a finite validation loss"
-    net.load_state_dict(state)
-    return model, {"best_epoch": best_epoch, "valid_nll": round(best, 4), "history": history}
+    return model, train_network(net, tensors(train), tensors(valid), loss, cfg)
 
 
 # --- evaluation --------------------------------------------------------------

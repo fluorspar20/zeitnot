@@ -152,3 +152,15 @@ m2:                            # search-time model: neural survival model with c
   batch_size: 2048
   max_epochs: 100
   patience: 8                  # stop after this many epochs without a better validation likelihood
+
+m2b:                           # what players do and when: competing risks (good move / bad move)
+  hidden: 128
+  dropout: 0.1
+  learning_rate: 0.001
+  weight_decay: 0.01
+  batch_size: 2048
+  max_epochs: 100
+  patience: 8
+  # What if players who gave up would have found a good move at this multiple of the speed of
+  # those still searching? 1 is the assumption of m2, 0 means they never would have.
+  giveup_speeds: [0, 0.25, 0.5, 1, 2]

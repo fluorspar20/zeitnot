@@ -244,9 +244,7 @@ class M1Config(_Strict):
         return self
 
 
-class M2Config(_Strict):
-    family: Literal["lognormal", "loglogistic", "weibull"]
-    cure: bool
+class NetworkConfig(_Strict):
     hidden: PositiveInt
     dropout: float = Field(ge=0, lt=1)
     learning_rate: float = Field(gt=0)
@@ -254,6 +252,21 @@ class M2Config(_Strict):
     batch_size: PositiveInt
     max_epochs: PositiveInt
     patience: PositiveInt
+
+
+class M2Config(NetworkConfig):
+    family: Literal["lognormal", "loglogistic", "weibull"]
+    cure: bool
+
+
+class M2bConfig(NetworkConfig):
+    giveup_speeds: list[float] = Field(min_length=1)  # relative to players still searching
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.giveup_speeds != sorted(set(self.giveup_speeds)) or self.giveup_speeds[0] < 0:
+            raise ValueError("m2b.giveup_speeds must be non-negative and strictly increasing")
+        return self
 
 
 PositionState = Literal["losing", "balanced", "winning"]
@@ -286,6 +299,7 @@ class PipelineConfig(_Strict):
     split: SplitConfig
     m1: M1Config
     m2: M2Config
+    m2b: M2bConfig
 
     @model_validator(mode="after")
     def _check(self) -> Self:
