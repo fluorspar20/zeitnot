@@ -94,6 +94,13 @@ class Line(BaseModel):
     acceptable: bool
 
 
+class HumanMove(BaseModel):
+    uci: str
+    san: str
+    share: float  # of target-rated players, predicted
+    acceptable: bool | None  # null: not among the engine's lines, and those are all good
+
+
 class ClassBudget(BaseModel):
     budget_s: float
     within: bool  # a move was made in this budget (plus the grace period)
@@ -119,6 +126,7 @@ class AttemptOut(BaseModel):
     category: str
     phase: str
     lines: list[Line]
+    human_moves: list[HumanMove]  # what target-rated players play, most popular first
     source_url: str  # the source game on Lichess, at this position
     source_rating: int
     source_tc_class: str

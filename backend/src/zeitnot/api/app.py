@@ -18,7 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from zeitnot.api.budgets import budgets_at
+from zeitnot.api.budgets import budgets_at, budgets_loaded, human_shares
 from zeitnot.api.db import make_engine, session_factory, sessions
 from zeitnot.api.grading import (
     EngineUnavailableError,
@@ -31,6 +31,7 @@ from zeitnot.api.schemas import (
     AttemptIn,
     AttemptOut,
     ClassBudget,
+    HumanMove,
     Line,
     NextIn,
     ServedPosition,
@@ -144,23 +145,29 @@ def next_position(
     settings = db.get_one(UserSettings, user.id)
     tc_class = body.tc_class or settings.default_class
     _check_class(tc_class, cfg)
+    if not budgets_loaded(db, cfg.trainer.budget_model):
+        raise HTTPException(503, "No budgets loaded: run scripts/load_app_db.py first")
     target = target_rating(user, settings, cfg)
     pick = pick_position(
         db,
         request.app.state.rng,
         user_id=user.id,
         target=target,
+        tc_class=tc_class,
+        model=cfg.trainer.budget_model,
         mix=settings.category_mix,
         window=cfg.target.source_rating_window,
         min_candidates=cfg.trainer.min_candidates,
         max_half_width=cfg.filter.max_elo - cfg.filter.min_elo,
     )
     if pick is None:
-        raise HTTPException(404, "No unseen positions left for this category mix")
+        raise HTTPException(
+            404, "No unseen positions left for this category mix at your target rating"
+        )
     position = pick.position
-    budget = budgets_at(db, cfg.trainer.budget_model, position.category, target).get(tc_class)
+    budget = budgets_at(db, cfg.trainer.budget_model, position, target).get(tc_class)
     if budget is None:
-        raise HTTPException(503, "No budgets loaded: run scripts/load_app_db.py first")
+        raise HTTPException(503, f"No budget for {position.category} in {tc_class}")
     serving = Serving(
         user_id=user.id,
         position_id=position.id,
@@ -270,6 +277,33 @@ def _verdict(attempt: Attempt) -> str:
     return "acceptable" if attempt.acceptable else "inaccurate"
 
 
+def _human_moves(
+    db: Session, attempt: Attempt, position: Position, cfg: PipelineConfig
+) -> list[HumanMove]:
+    """The most popular moves at the target rating, and always the user's own if known."""
+    board = chess.Board(position.fen)
+    best = position.lines[0]["win_pct"]
+    tau = cfg.acceptability.tau_win_pct
+    good = {x["uci"]: best - x["win_pct"] <= tau for x in position.lines}
+    # Lines are sorted, so if the last one is not good enough, no unlisted move is.
+    unlisted = None if all(good.values()) else False
+    if attempt.move_uci:
+        good[attempt.move_uci] = attempt.acceptable
+    shares = human_shares(db, position.id, attempt.target_rating)
+    shown = list(shares)[: cfg.trainer.human_moves_shown]
+    if attempt.move_uci in shares and attempt.move_uci not in shown:
+        shown.append(attempt.move_uci)
+    return [
+        HumanMove(
+            uci=uci,
+            san=board.san(chess.Move.from_uci(uci)),
+            share=shares[uci],
+            acceptable=good.get(uci, unlisted),
+        )
+        for uci in shown
+    ]
+
+
 def _attempt_out(
     db: Session, attempt: Attempt, position: Position, cfg: PipelineConfig
 ) -> AttemptOut:
@@ -279,7 +313,7 @@ def _attempt_out(
         return board.san(chess.Move.from_uci(uci))
 
     budgets = {}
-    table = budgets_at(db, attempt.budget_model, position.category, attempt.target_rating)
+    table = budgets_at(db, attempt.budget_model, position, attempt.target_rating)
     for tc_class in cfg.time_controls.supported:
         if (b := table.get(tc_class)) is None:
             continue
@@ -289,7 +323,7 @@ def _attempt_out(
         budgets[tc_class] = ClassBudget(
             budget_s=seconds,
             within=_within(attempt.move_uci, attempt.time_ms, seconds, cfg),
-            solve_rate=b.p_inf,
+            solve_rate=b.solve_rate,
             sparse=b.sparse,
         )
     best = position.lines[0]["win_pct"]
@@ -319,6 +353,7 @@ def _attempt_out(
             )
             for line in position.lines
         ],
+        human_moves=_human_moves(db, attempt, position, cfg),
         source_url=f"https://lichess.org/{position.source_game_id}#{ply}",
         source_rating=position.source_rating,
         source_tc_class=position.source_tc_class,

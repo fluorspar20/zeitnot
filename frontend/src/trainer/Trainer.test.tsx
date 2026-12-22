@@ -32,6 +32,11 @@ const RESULT: AttemptResult = {
     { uci: 'b8c6', san: 'Nc6', cp: -20, mate: null, win_pct: 48, acceptable: true },
     { uci: 'g8f6', san: 'Nf6', cp: -30, mate: null, win_pct: 47, acceptable: true },
   ],
+  human_moves: [
+    { uci: 'g8f6', san: 'Nf6', share: 0.41, acceptable: true },
+    { uci: 'f7f6', san: 'f6', share: 0.004, acceptable: false },
+    { uci: 'h7h6', san: 'h6', share: 0.08, acceptable: null },
+  ],
   source_url: 'https://lichess.org/abcdefgh#3', source_rating: 1790, source_tc_class: 'blitz',
 }
 
@@ -96,6 +101,21 @@ test('the clock starts after the opponent’s move, and the move is sent with it
   expect(a?.time_ms).toBeLessThan(5050)
   expect(screen.getByText('Good move, in time')).toBeTruthy()
   expect(screen.getByText(/^Quiet:/)).toBeTruthy()
+})
+
+test('the result shows what target-rated players play', async () => {
+  await startThinking()
+  clickSquare('g8')
+  clickSquare('f6')
+  await wait(0)
+  const table = screen.getByText('What 1800s play here').nextElementSibling
+  const rows = [...(table?.querySelectorAll('tbody tr') ?? [])]
+  expect(rows.map((r) => [...r.children].map((c) => c.textContent))).toEqual([
+    ['Nf6', '41%', 'good'],
+    ['f6', '<1%', 'not good'],
+    ['h6', '8%', ''],
+  ])
+  expect(rows[0]?.className).toBe('current')
 })
 
 test('no moves are accepted before the clock starts', async () => {

@@ -309,6 +309,7 @@ class TrainerConfig(_Strict):
     max_target_offset: PositiveInt
     budget_model: str
     min_candidates: PositiveInt
+    human_moves_shown: PositiveInt
 
 
 class PipelineConfig(_Strict):

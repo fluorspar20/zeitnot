@@ -17,6 +17,8 @@ class Base(DeclarativeBase):
     type_annotation_map: ClassVar[dict[Any, Any]] = {
         dict[str, Any]: JSON,
         list[dict[str, Any]]: JSON,
+        list[int]: JSON,
+        list[float]: JSON,
     }
 
 
@@ -69,7 +71,7 @@ class Position(Base):
     source_rating: Mapped[int]
     active: Mapped[bool] = mapped_column(default=True)
 
-    __table_args__ = (Index("ix_positions_serving", "active", "category", "source_rating"),)
+    __table_args__ = (Index("ix_positions_serving", "active", "category", "source_rating", "id"),)
 
 
 class CategoryBudget(Base):
@@ -85,6 +87,51 @@ class CategoryBudget(Base):
     budget_strict_s: Mapped[float]
     p_inf: Mapped[float]
     sparse: Mapped[bool]
+
+
+class StoredGrid(Base):
+    """The ratings that lists of per-rating values refer to, per source (e.g. "m2")."""
+
+    __tablename__ = "rating_grids"
+
+    name: Mapped[str] = mapped_column(String(20), primary_key=True)
+    ratings: Mapped[list[int]]
+
+
+class PositionBudget(Base):
+    """Budgets of a single position; the lists run over the model's rating grid.
+
+    Solve rates never fall with rating, so the ratings for which a position is neither too
+    hard nor too easy form one range. It is empty (from > to) for unsuitable positions.
+    """
+
+    __tablename__ = "position_budgets"
+
+    model: Mapped[str] = mapped_column(String(20), primary_key=True)
+    position_id: Mapped[str] = mapped_column(ForeignKey("positions.id"), primary_key=True)
+    tc_class: Mapped[str] = mapped_column(String(20), primary_key=True)
+    budget_s: Mapped[list[float]]
+    budget_strict_s: Mapped[list[float]]
+    solve_rate: Mapped[list[float]]
+    eligible_from: Mapped[int]
+    eligible_to: Mapped[int]
+
+    # Covers the filter for the next position, so that it never reads the long rows.
+    __table_args__ = (
+        Index(
+            "ix_position_budgets_eligible",
+            "model", "tc_class", "position_id", "eligible_from", "eligible_to",
+        ),
+    )  # fmt: skip
+
+
+class PositionMoves(Base):
+    """What humans play in a position: move -> share per rating of the "human" grid."""
+
+    __tablename__ = "position_moves"
+
+    position_id: Mapped[str] = mapped_column(ForeignKey("positions.id"), primary_key=True)
+    shares: Mapped[dict[str, Any]]
 
 
 class Serving(Base):

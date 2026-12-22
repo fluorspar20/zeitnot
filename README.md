@@ -84,6 +84,10 @@ Build the Trainer's inputs and load them into it:
 ```
 uv run python ../scripts/build_budgets.py   # time budgets per category, rating and time control
 uv run python ../scripts/build_pool.py      # the positions the Trainer serves
+uv run python ../scripts/human_moves.py grid-requests   # then run tools/maia3 on the requests
+uv run python ../scripts/human_moves.py grid-features   # human moves at a grid of ratings
+uv run python ../scripts/human_moves.py pool-moves      # popular moves, shown after an attempt
+uv run python ../scripts/build_position_budgets.py      # budgets per position (needs trained M1, M2)
 uv run python ../scripts/load_app_db.py     # apply migrations, load positions and budgets
 ```
 

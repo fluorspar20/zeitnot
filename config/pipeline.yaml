@@ -99,8 +99,8 @@ engine:
 budget:
   quantile: 0.5
   strict_quantile: 0.3
-  p_inf_min: 0.2
-  p_inf_max: 0.9
+  p_inf_min: 0.2            # serve a position only if the share of players at the target
+  p_inf_max: 0.9            # rating who find a good move is in this range
   clip_s:
     blitz: {min: 3, max: 60}
     rapid: {min: 3, max: 180}
@@ -124,7 +124,8 @@ trainer:
   position_states: [balanced]  # serve only positions not already decided
   default_rating: 1500         # Lichess default for a new user without a rating
   max_target_offset: 1000      # largest target offset a user can set
-  budget_model: m0             # which model's budgets the app serves
+  budget_model: m2             # which model's budgets the app serves (m0: averages per category)
+  human_moves_shown: 4         # popular moves of target-rated players shown after an attempt
   min_candidates: 50           # unseen positions wanted per category; the source rating window
                                # around the target widens until it holds this many
 

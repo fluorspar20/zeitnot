@@ -52,6 +52,13 @@ export interface Line {
   acceptable: boolean
 }
 
+export interface HumanMove {
+  uci: string
+  san: string
+  share: number
+  acceptable: boolean | null
+}
+
 export interface ClassBudget {
   budget_s: number
   within: boolean
@@ -77,6 +84,7 @@ export interface AttemptResult {
   category: string
   phase: string
   lines: Line[]
+  human_moves: HumanMove[]
   source_url: string
   source_rating: number
   source_tc_class: string

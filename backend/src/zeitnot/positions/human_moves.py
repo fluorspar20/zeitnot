@@ -19,7 +19,8 @@ with this module, in three steps:
 The first four depend on the rating, so budgets for a target rating need predictions for
 that rating. ``reference-requests`` / ``reference-features`` do the same for every servable
 position at fixed ratings, which gives features of the position alone, and ``grid-requests``
-/ ``grid-features`` for the Trainer pool at a grid of ratings, for its budgets.
+/ ``grid-features`` for the Trainer pool at a grid of ratings, for its budgets. ``pool-moves`` keeps
+the popular moves of that run, which the app shows after an attempt.
 """
 
 from __future__ import annotations
@@ -286,6 +287,62 @@ def _grid_features(args: argparse.Namespace, cfg: PipelineConfig) -> dict[str, A
     return report
 
 
+def popular_moves(
+    positions: pl.DataFrame, requests: pl.DataFrame, predictions: pl.LazyFrame,
+    ratings: list[int], top: int,
+) -> pl.DataFrame:  # fmt: skip
+    """Share of players per move and rating, for moves among the ``top`` at some rating or
+    among the engine's lines. ``positions``: position_id, game_id, ply, lines."""
+    keys = requests.join(positions.select("position_id", "game_id", "ply"), on=["game_id", "ply"])
+    by_rating = []
+    keep = [positions.select("position_id", uci=pl.col("lines").list.eval(
+        pl.element().struct.field("uci"))).explode("uci", empty_as_null=False)]  # fmt: skip
+    for rating in ratings:
+        asked = keys.filter(pl.col("self_elo") == rating).select("request_id", "position_id")
+        long = (
+            asked.lazy()
+            .join(predictions, on="request_id")
+            .select("position_id", "uci", "p")
+            .explode("uci", "p", empty_as_null=False)
+            .collect()
+        )
+        rank = pl.col("p").rank("ordinal", descending=True).over("position_id")
+        keep.append(long.filter(rank <= top).select("position_id", "uci"))
+        by_rating.append(long)
+    out = pl.concat(keep).unique()
+    for rating, long in zip(ratings, by_rating, strict=True):
+        out = out.join(long.rename({"p": str(rating)}), on=["position_id", "uci"], how="left")
+    if out.null_count().sum_horizontal().item():
+        raise ValueError("moves without a prediction")
+    return (
+        out.select("position_id", "uci", share=pl.concat_list([str(r) for r in ratings]))
+        .sort("position_id", "uci")
+        .group_by("position_id", maintain_order=True)
+        .agg("uci", "share")
+    )
+
+
+def _pool_moves(args: argparse.Namespace, cfg: PipelineConfig) -> dict[str, Any]:
+    folder = args.observations.parent
+    requests, predictions = _finished_run(folder, "human_grid")
+    ply = 2 * pl.col("move_number") - (pl.col("side") == "w").cast(pl.Int16)
+    positions = pl.read_parquet(args.pool).select(
+        "position_id", pl.col("source_game_id").alias("game_id"), ply.alias("ply"), "lines"
+    )
+    ratings = cfg.human_moves.grid_ratings
+    table = popular_moves(
+        positions, requests.collect(), predictions, ratings, cfg.trainer.human_moves_shown
+    )
+    if table.height != positions.height:
+        raise SystemExit("some pool positions have no predictions: run grid-requests again")
+    out = args.pool.parent
+    write_parquet_atomic(table, out / "position_moves.parquet")
+    report = {"positions": table.height, "ratings": ratings,
+              "moves_per_position": round(table["uci"].list.len().mean(), 2)}  # fmt: skip
+    write_atomic_json(out / "_position_moves_manifest.json", report)
+    return report
+
+
 def _features(args: argparse.Namespace, tau: float) -> dict[str, Any]:
     folder = args.observations.parent
     requests, predictions = _finished_run(folder, "human")
@@ -321,6 +378,7 @@ STEPS = {
     "reference-features": _reference_features,
     "grid-requests": _grid_requests,
     "grid-features": _grid_features,
+    "pool-moves": _pool_moves,
 }
 
 
@@ -339,7 +397,7 @@ def main(argv: list[str] | None = None) -> int:
         "--pool",
         type=Path,
         default=settings.processed_dir / "trainer_pool.parquet",
-        help="grid-requests: the Trainer's positions",
+        help="grid-requests, pool-moves: the Trainer's positions",
     )
     p.add_argument("--workers", type=int, default=cfg.parse.workers)
     p.add_argument(

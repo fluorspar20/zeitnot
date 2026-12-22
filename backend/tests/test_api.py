@@ -3,6 +3,7 @@ from collections import Counter
 from pathlib import Path
 
 import chess
+import numpy as np
 import polars as pl
 import pytest
 from fastapi.testclient import TestClient
@@ -10,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from zeitnot.api.app import create_app
-from zeitnot.api.budgets import budgets_at
+from zeitnot.api.budgets import category_budgets
 from zeitnot.api.db import make_engine
 from zeitnot.api.grading import (
     EngineUnavailableError,
@@ -18,7 +19,15 @@ from zeitnot.api.grading import (
     StockfishEvaluator,
     grade_move,
 )
-from zeitnot.api.load import ensure_user, load_budgets, load_positions, migrate
+from zeitnot.api.load import (
+    eligible_range,
+    ensure_user,
+    load_budgets,
+    load_position_budgets,
+    load_position_moves,
+    load_positions,
+    migrate,
+)
 from zeitnot.api.selection import pick_position
 from zeitnot.api.tables import Attempt, Serving
 from zeitnot.config import REPO_ROOT, PipelineConfig, Settings
@@ -55,7 +64,14 @@ class FakeEvaluator:
 
 @pytest.fixture(scope="module")
 def cfg() -> PipelineConfig:
-    return PipelineConfig.from_yaml(REPO_ROOT / "config" / "pipeline.yaml")
+    """Budgets per category; the tests of budgets per position switch the model."""
+    cfg = PipelineConfig.from_yaml(REPO_ROOT / "config" / "pipeline.yaml")
+    return with_model(cfg, "m0")
+
+
+def with_model(cfg: PipelineConfig, model: str) -> PipelineConfig:
+    trainer = cfg.trainer.model_copy(update={"budget_model": model})
+    return cfg.model_copy(update={"trainer": trainer})
 
 
 def pool(rows: list[tuple[str, str, int]]) -> pl.DataFrame:
@@ -152,7 +168,8 @@ def test_positions_do_not_repeat_and_run_out(client: TestClient, db: Session) ->
 
 def pick(db: Session, rng: random.Random, **kw):
     args = {"user_id": 1, "target": 1800, "mix": {"quiet": 1.0, "tactical": 3.0}, "window": 200,
-            "min_candidates": 1, "max_half_width": 3000}  # fmt: skip
+            "min_candidates": 1, "max_half_width": 3000,
+            "tc_class": "blitz", "model": "m0"}  # fmt: skip
     return pick_position(db, rng, **(args | kw))
 
 
@@ -189,14 +206,87 @@ def test_rating_window_widens_only_when_needed(db: Session) -> None:
 
 
 def test_budgets_interpolate_and_clamp(db: Session) -> None:
-    mid = budgets_at(db, "m0", "quiet", 1850)
+    mid = category_budgets(db, "m0", "quiet", 1850)
     assert mid["blitz"].budget_s == pytest.approx(9.0)
-    assert mid["blitz"].p_inf == pytest.approx(0.65)
+    assert mid["blitz"].solve_rate == pytest.approx(0.65)
     assert mid["rapid"].seconds("strict") == pytest.approx(9.0)
-    assert not budgets_at(db, "m0", "quiet", 1900)["blitz"].sparse  # exactly on a solid row
-    assert budgets_at(db, "m0", "quiet", 1950)["blitz"].sparse
-    assert budgets_at(db, "m0", "quiet", 100)["blitz"].budget_s == 20.0
-    assert budgets_at(db, "m0", "quiet", 9999)["blitz"].budget_s == 4.0
+    assert not category_budgets(db, "m0", "quiet", 1900)["blitz"].sparse  # exactly on a solid row
+    assert category_budgets(db, "m0", "quiet", 1950)["blitz"].sparse
+    assert category_budgets(db, "m0", "quiet", 100)["blitz"].budget_s == 20.0
+    assert category_budgets(db, "m0", "quiet", 9999)["blitz"].budget_s == 4.0
+
+
+GRID = [400, 1800, 1900, 3000]
+
+
+def position_budgets(solve: dict[str, list[float]]) -> pl.DataFrame:
+    return pl.DataFrame([
+        {"position_id": pid, "tc_class": tc, "budget_s": [k * b for b in (40.0, 12.0, 6.0, 3.0)],
+         "budget_strict_s": [k * b for b in (20.0, 6.0, 3.0, 3.0)], "solve_rate": p}
+        for pid, p in solve.items() for tc, k in (("blitz", 1), ("rapid", 2))
+    ])  # fmt: skip
+
+
+@pytest.fixture
+def per_position(url: str, db: Session, cfg: PipelineConfig, evaluator: FakeEvaluator):
+    """Q1 suits a target of 1800, Q2 is too easy for it."""
+    m2 = with_model(cfg, "m2")
+    rates = {"Q1": [0.1, 0.5, 0.6, 0.8], "Q2": [0.5, 0.95, 0.97, 0.99]}
+    load_position_budgets(db.get_bind(), position_budgets(rates), "m2", GRID, m2)
+    moves = {"b8c6": [0.1, 0.5], "g8f6": [0.1, 0.1], "d7d6": [0.6, 0.2], "f7f6": [0.1, 0.05],
+             "a7a6": [0.05, 0.04], "h7h6": [0.04, 0.02]}  # fmt: skip
+    table = pl.DataFrame({
+        "position_id": ["Q1"], "uci": [list(moves)], "share": [list(moves.values())],
+    })  # fmt: skip
+    load_position_moves(db.get_bind(), table, [600, 2600])
+    app = create_app(url=url, cfg=m2, evaluator=evaluator, rng=random.Random(1))
+    with TestClient(app) as c:
+        yield c
+
+
+def test_eligible_range_is_exact() -> None:
+    ratings = [400, 600, 800]
+    solve = np.array([[0.1, 0.3, 0.95], [0.3, 0.3, 0.9], [0.95, 0.96, 0.97], [0.0, 0.1, 0.19]])
+    first, last = eligible_range(ratings, solve, 0.2, 0.9)
+    assert list(zip(first, last, strict=True))[:2] == [(500, 784), (400, 800)]
+    assert (first[2:] > last[2:]).all()
+    for i, row in enumerate(solve):
+        for r in range(400, 801):
+            assert (first[i] <= r <= last[i]) == (0.2 <= np.interp(r, ratings, row) <= 0.9)
+
+
+def test_only_suitable_positions_are_served(per_position: TestClient, db: Session) -> None:
+    p = serve(per_position)
+    assert p["budget_s"] == 12.0
+    assert per_position.post("/api/positions/next", json={}).status_code == 404  # Q2: too easy
+    s = db.scalars(select(Serving)).one()
+    assert (s.position_id, s.budget_model, s.propensity) == ("Q1", "m2", 1.0)
+
+
+def test_missing_budgets_say_what_to_do(url: str, cfg: PipelineConfig) -> None:
+    app = create_app(url=url, cfg=with_model(cfg, "m2"), evaluator=FakeEvaluator())
+    with TestClient(app) as c:
+        r = c.post("/api/positions/next", json={})
+    assert r.status_code == 503 and "load_app_db" in r.json()["detail"]
+
+
+def test_result_with_budgets_per_position(per_position: TestClient) -> None:
+    r = answer(per_position, serve(per_position)["serving_id"], "a7a6", 14_000).json()
+    assert {c: (b["budget_s"], b["within"], b["solve_rate"], b["sparse"])
+            for c, b in r["budgets"].items()} == {
+        "blitz": (12.0, False, 0.5, False), "rapid": (24.0, True, 0.5, False),
+    }  # fmt: skip
+    # 1800 is 60% of the way from 600 to 2600. a6 is the user's own move (45 of 48: good).
+    assert [(m["san"], round(m["share"], 3), m["acceptable"]) for m in r["human_moves"]] == [
+        ("d6", 0.36, False), ("Nc6", 0.34, True), ("Nf6", 0.1, True), ("f6", 0.07, False),
+        ("a6", 0.044, True),
+    ]  # fmt: skip
+
+
+def test_ratings_beyond_the_human_model_are_flagged(per_position: TestClient) -> None:
+    per_position.put("/api/settings", json=body(rating=2700, strictness="median"))
+    r = answer(per_position, serve(per_position)["serving_id"], "b8c6").json()
+    assert all(b["sparse"] for b in r["budgets"].values())
 
 
 # --- attempts ----------------------------------------------------------------

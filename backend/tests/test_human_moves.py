@@ -8,6 +8,7 @@ from zeitnot.positions.human_moves import (
     HISTORY,
     build_features,
     build_requests,
+    popular_moves,
     reference_features,
     reference_requests,
 )
@@ -129,3 +130,19 @@ def test_reference_ratings_by_hand() -> None:
     assert f["human_p_top_1100"] == pytest.approx(0.5)
     assert f["human_p_acceptable_2100"] == pytest.approx(0.9)
     assert f["human_entropy_2100"] < f["human_entropy_1100"]
+
+
+def test_popular_moves_keep_engine_lines_and_the_top_at_any_rating() -> None:
+    positions = pl.DataFrame({
+        "position_id": ["P"], "game_id": ["g"], "ply": [3], "lines": [[{"uci": "e"}]],
+    })  # fmt: skip
+    requests = pl.DataFrame({
+        "request_id": [0, 1], "game_id": ["g", "g"], "ply": [3, 3], "self_elo": [600, 2600],
+    })  # fmt: skip
+    predictions = pl.LazyFrame({
+        "request_id": [1, 0], "uci": [["b", "a", "c", "e"], ["a", "b", "c", "e"]],
+        "p": [[0.7, 0.2, 0.1, 0.0], [0.5, 0.3, 0.15, 0.05]],
+    })  # fmt: skip
+    row = popular_moves(positions, requests, predictions, [600, 2600], 1).row(0, named=True)
+    assert row["uci"] == ["a", "b", "e"]  # c is never the most popular
+    assert row["share"] == [[0.5, 0.2], [0.3, 0.7], [0.05, 0.0]]
