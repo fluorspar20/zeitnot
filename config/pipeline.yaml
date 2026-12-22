@@ -111,6 +111,10 @@ budget:
     min_successes: 200      # acceptable moves needed in the rating window; widen until reached
     window_step: 50         # window = grid rating +/- half-width; half-width starts and grows by this
     max_half_width: 400     # stop widening here (sparse top ratings borrow from neighbours)
+  per_position:             # budgets of single positions from the learned models
+    rating_grid: {min: 400, max: 3000, step: 200}  # stored ratings; interpolated in between
+    min_clock_moves: 200    # moves needed for a typical clock at a move number and rating
+    opp_move_quantile: 0.25 # how expected the opponent's move is: low = not anticipated
 
 target:
   rating_offset: 300        # target rating = user rating + offset
@@ -128,6 +132,9 @@ human_moves:
   # Fixed ratings at which every servable position is also shown to Maia-3, for features that
   # describe the position alone.
   reference_ratings: [1100, 2100]
+  # Ratings at which the Trainer's positions are shown to Maia-3 for their budgets, with
+  # interpolation in between. Maia-3 was trained on about 600-2600: outside, the ends apply.
+  grid_ratings: [600, 850, 1100, 1350, 1600, 1850, 2100, 2350, 2600]
 
 split:                         # train / validation / test, by game (never by single decisions)
   valid_share: 0.15

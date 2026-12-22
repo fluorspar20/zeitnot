@@ -198,6 +198,12 @@ class M0Config(_Strict):
     max_half_width: PositiveInt
 
 
+class PositionBudgetConfig(_Strict):
+    rating_grid: RatingGrid
+    min_clock_moves: PositiveInt
+    opp_move_quantile: float = Field(gt=0, lt=1)
+
+
 class BudgetConfig(_Strict):
     quantile: float = Field(gt=0, lt=1)
     strict_quantile: float = Field(gt=0, lt=1)
@@ -207,6 +213,7 @@ class BudgetConfig(_Strict):
     grace_s: float = Field(ge=0)
     rating_grid: RatingGrid
     m0: M0Config
+    per_position: PositionBudgetConfig
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -246,6 +253,13 @@ class M1Config(_Strict):
 
 class HumanMovesConfig(_Strict):
     reference_ratings: list[PositiveInt] = Field(min_length=1)
+    grid_ratings: list[PositiveInt] = Field(min_length=2)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.grid_ratings != sorted(set(self.grid_ratings)):
+            raise ValueError("human_moves.grid_ratings must be strictly increasing")
+        return self
 
 
 class NetworkConfig(_Strict):

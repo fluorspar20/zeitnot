@@ -18,7 +18,8 @@ with this module, in three steps:
 
 The first four depend on the rating, so budgets for a target rating need predictions for
 that rating. ``reference-requests`` / ``reference-features`` do the same for every servable
-position at fixed ratings, which gives features of the position alone.
+position at fixed ratings, which gives features of the position alone, and ``grid-requests``
+/ ``grid-features`` for the Trainer pool at a grid of ratings, for its budgets.
 """
 
 from __future__ import annotations
@@ -250,6 +251,41 @@ def _reference_features(args: argparse.Namespace, cfg: PipelineConfig) -> dict[s
     return report
 
 
+def _grid_requests(args: argparse.Namespace, cfg: PipelineConfig) -> dict[str, Any]:
+    folder, pool = args.observations.parent, pl.scan_parquet(args.pool)
+    ply = 2 * pl.col("move_number") - (pl.col("side") == "w").cast(pl.Int16)
+    source = pool.select(pl.col("source_game_id").alias("game_id"), ply.alias("ply"))
+    ratings = cfg.human_moves.grid_ratings
+    requests = reference_requests(
+        pl.scan_parquet(folder / "human_requests.parquet"), source, ratings
+    )
+    positions = pool.select(pl.len()).collect().item()
+    if requests.height != positions * len(ratings):
+        raise SystemExit("some pool positions have no decision in human_requests.parquet")
+    write_parquet_atomic(requests, folder / "human_grid_requests.parquet")
+    return {"requests": requests.height, "ratings": ratings}
+
+
+def _grid_features(args: argparse.Namespace, cfg: PipelineConfig) -> dict[str, Any]:
+    """One row per pool decision and rating (long format), one rating at a time in memory."""
+    folder = args.observations.parent
+    requests, predictions = _finished_run(folder, "human_grid")
+    labels = pl.scan_parquet(folder / "labels" / "part-*.parquet")
+    obs = pl.scan_parquet(args.observations)
+    parts = []
+    for rating in cfg.human_moves.grid_ratings:
+        asked = requests.filter(pl.col("self_elo") == rating)
+        wide = reference_features(obs, labels, asked, predictions, cfg.acceptability.tau_win_pct)
+        names = {f"{f}_{rating}": f for f in RATING_FEATURES}
+        parts.append(wide.rename(names).with_columns(pl.lit(rating).alias("rating")))
+    out = pl.concat(parts)
+    write_parquet_atomic(out, folder / "human_grid_features.parquet")
+    means = out.group_by("rating").agg(pl.col(RATING_FEATURES).mean().round(4)).sort("rating")
+    report = {"rows": out.height, "means": means.to_dicts()}
+    write_atomic_json(folder / "_human_grid_features_report.json", report)
+    return report
+
+
 def _features(args: argparse.Namespace, tau: float) -> dict[str, Any]:
     folder = args.observations.parent
     requests, predictions = _finished_run(folder, "human")
@@ -283,6 +319,8 @@ STEPS = {
     "features": lambda args, cfg: _features(args, cfg.acceptability.tau_win_pct),
     "reference-requests": _reference_requests,
     "reference-features": _reference_features,
+    "grid-requests": _grid_requests,
+    "grid-features": _grid_features,
 }
 
 
@@ -297,6 +335,12 @@ def main(argv: list[str] | None = None) -> int:
         default=settings.interim_dir / "positions" / "labeled_observations.parquet",
     )
     p.add_argument("--moves", type=Path, help="default: <observations folder>/../moves")
+    p.add_argument(
+        "--pool",
+        type=Path,
+        default=settings.processed_dir / "trainer_pool.parquet",
+        help="grid-requests: the Trainer's positions",
+    )
     p.add_argument("--workers", type=int, default=cfg.parse.workers)
     p.add_argument(
         "--all-positions",
