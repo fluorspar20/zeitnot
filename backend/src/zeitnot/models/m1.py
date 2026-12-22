@@ -41,7 +41,8 @@ import polars as pl
 from zeitnot.config import M1Config, PipelineConfig, get_settings
 from zeitnot.data.parts import write_atomic_json
 from zeitnot.models import m0
-from zeitnot.models.dataset import FEATURES, load_splits
+from zeitnot.models.dataset import FEATURES, TRAINING_FILES, load_splits
+from zeitnot.models.registry import code_state, record
 
 log = logging.getLogger(__name__)
 
@@ -348,6 +349,7 @@ def _importance(booster: lgb.Booster, n: int = 10) -> list[tuple[str, float]]:
 
 
 def run(folder: Path, out_dir: Path, cfg: PipelineConfig, *, ablations: bool) -> dict[str, Any]:
+    code = code_state()
     obs = pl.scan_parquet(folder / "labeled_observations.parquet")
     splits = load_splits(folder, cfg)
     train, valid, test = splits.train, splits.valid, splits.test
@@ -390,6 +392,15 @@ def run(folder: Path, out_dir: Path, cfg: PipelineConfig, *, ablations: bool) ->
     }
     write_atomic_json(out_dir / "m1" / "_report.json", report)
     (out_dir / "m1" / "_report.md").write_text(_markdown(report, cfg), encoding="utf-8")
+    record(
+        out_dir,
+        "m1",
+        code=code,
+        positions=folder,
+        inputs=[folder / f"{f}.parquet" for f in TRAINING_FILES],
+        cfg=cfg,
+        metrics=models["M1"],
+    )
     return report
 
 

@@ -5,7 +5,8 @@
    positions no longer in the pool are marked inactive rather than deleted, because
    stored attempts refer to them.
 3. Replace the budgets per category (m0) and, if built, the budgets per position with the
-   ratings for which each position is suitable, and the moves humans play in it.
+   ratings for which each position is suitable, and the moves humans play in it. New
+   versions of budgets are noted with the time of loading.
 4. Create the single local user with default settings if there is none.
 
 Re-running with the same inputs leaves the database unchanged.
@@ -30,6 +31,7 @@ from sqlalchemy.orm import Session
 from zeitnot.api.budgets import HUMAN_GRID
 from zeitnot.api.db import make_engine
 from zeitnot.api.tables import (
+    BudgetLoad,
     CategoryBudget,
     Position,
     PositionBudget,
@@ -39,6 +41,7 @@ from zeitnot.api.tables import (
     UserSettings,
 )
 from zeitnot.config import PipelineConfig, get_settings
+from zeitnot.models.registry import version_of
 from zeitnot.positions.categories import TRAINABLE
 
 log = logging.getLogger(__name__)
@@ -157,6 +160,16 @@ def load_position_moves(engine: Engine, table: pl.DataFrame, ratings: list[int])
     return table.height
 
 
+def note_version(engine: Engine, model: str, version: str | None) -> None:
+    """Remember that these budgets apply from now on, unless they already did."""
+    with Session(engine) as session, session.begin():
+        last = session.scalars(
+            select(BudgetLoad).where(BudgetLoad.model == model).order_by(BudgetLoad.id.desc())
+        ).first()
+        if last is None or last.version != version:
+            session.add(BudgetLoad(model=model, version=version))
+
+
 def default_settings(cfg: PipelineConfig, user_id: int) -> UserSettings:
     return UserSettings(
         user_id=user_id,
@@ -189,13 +202,17 @@ def run(
     try:
         positions = load_positions(engine, pl.read_parquet(pool_path))
         budgets = load_budgets(engine, pl.read_parquet(budgets_path), model)
-        extra = {}
+        extra: dict[str, Any] = {"versions": {model: version_of(budgets_path.parent, "m0")}}
+        note_version(engine, model, extra["versions"][model])
         if position_dir:
             manifest = json.loads((position_dir / "_position_budgets_manifest.json").read_text())
             extra["position_budget_rows"] = load_position_budgets(
                 engine, pl.read_parquet(position_dir / "position_budgets.parquet"),
                 manifest["budget_model"], manifest["ratings"], cfg,
             )  # fmt: skip
+            version = version_of(position_dir, "position_budgets")
+            note_version(engine, manifest["budget_model"], version)
+            extra["versions"][manifest["budget_model"]] = version
             moves = pl.read_parquet(position_dir / "position_moves.parquet")
             ratings = json.loads((position_dir / "_position_moves_manifest.json").read_text())
             extra["position_moves"] = load_position_moves(engine, moves, ratings["ratings"])

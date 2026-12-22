@@ -41,9 +41,10 @@ import torch
 
 from zeitnot.config import PipelineConfig, get_settings
 from zeitnot.data.parts import write_atomic_json, write_parquet_atomic
-from zeitnot.models.dataset import load_splits, training_table
+from zeitnot.models.dataset import TRAINING_FILES, load_splits, training_table
 from zeitnot.models.m1 import M1
 from zeitnot.models.m2 import M2
+from zeitnot.models.registry import code_state, record
 from zeitnot.positions.human_moves import RATING_FEATURES
 
 log = logging.getLogger(__name__)
@@ -340,6 +341,7 @@ def _markdown(r: dict[str, Any], cfg: PipelineConfig) -> str:
 
 
 def run(folder: Path, out_dir: Path, cfg: PipelineConfig) -> dict[str, Any]:
+    code = code_state()
     t0 = time.perf_counter()
     pool = pl.read_parquet(out_dir / "trainer_pool.parquet")
     table = training_table(
@@ -389,6 +391,17 @@ def run(folder: Path, out_dir: Path, cfg: PipelineConfig) -> dict[str, Any]:
         "tau_win_pct": cfg.acceptability.tau_win_pct, "seed": cfg.seed,
     }  # fmt: skip
     write_atomic_json(out_dir / "_position_budgets_manifest.json", manifest)
+    files = [folder / f"{f}.parquet" for f in (*TRAINING_FILES, "human_grid_features")]
+    record(
+        out_dir,
+        "position_budgets",
+        code=code,
+        positions=folder,
+        inputs=[*files, out_dir / "trainer_pool.parquet", interim / "moves", interim / "games"],
+        cfg=cfg,
+        metrics={"positions": pool.height, "violations": report["violations"]},
+        uses=("m1", "m2"),
+    )
     return report
 
 

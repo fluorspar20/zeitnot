@@ -11,8 +11,24 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from zeitnot.api.db import make_engine
-from zeitnot.api.load import ALEMBIC_INI, ensure_user, load_budgets, load_positions, migrate, run
-from zeitnot.api.tables import Attempt, Base, CategoryBudget, Position, User, UserSettings
+from zeitnot.api.load import (
+    ALEMBIC_INI,
+    ensure_user,
+    load_budgets,
+    load_positions,
+    migrate,
+    note_version,
+    run,
+)
+from zeitnot.api.tables import (
+    Attempt,
+    Base,
+    BudgetLoad,
+    CategoryBudget,
+    Position,
+    User,
+    UserSettings,
+)
 from zeitnot.config import REPO_ROOT, PipelineConfig
 from zeitnot.positions.pool import POOL_COLUMNS
 
@@ -143,10 +159,22 @@ def test_foreign_keys_are_enforced(engine: Engine) -> None:
             s.commit()
 
 
+def test_only_new_budget_versions_are_noted(engine: Engine) -> None:
+    for model, version in (("m2", "a"), ("m0", "x"), ("m2", "a"), ("m2", "b"), ("m2", "a")):
+        note_version(engine, model, version)
+    with Session(engine) as s:
+        rows = s.scalars(select(BudgetLoad).order_by(BudgetLoad.id)).all()
+    assert [(r.model, r.version) for r in rows] == [
+        ("m2", "a"), ("m0", "x"), ("m2", "b"), ("m2", "a"),
+    ]  # fmt: skip
+
+
 def test_run_end_to_end(tmp_path: Path, url: str, cfg: PipelineConfig) -> None:
     pool("A").write_parquet(tmp_path / "pool.parquet")
-    budgets(5.0).write_parquet(tmp_path / "budgets.parquet")
-    report = run(url, tmp_path / "pool.parquet", tmp_path / "budgets.parquet", "m0", cfg)
+    budgets(5.0).write_parquet(tmp_path / "budgets_m0.parquet")
+    report = run(url, tmp_path / "pool.parquet", tmp_path / "budgets_m0.parquet", "m0", cfg)
     assert report["positions"]["added"] == 1 and report["budget_rows"] == 2
-    again = run(url, tmp_path / "pool.parquet", tmp_path / "budgets.parquet", "m0", cfg)
+    again = run(url, tmp_path / "pool.parquet", tmp_path / "budgets_m0.parquet", "m0", cfg)
+    assert report["versions"]["m0"].startswith("m0-")
+    assert again["versions"] == report["versions"]
     assert again["positions"]["added"] == 0 and again["user_id"] == report["user_id"]

@@ -54,6 +54,7 @@ import polars as pl
 
 from zeitnot.config import PipelineConfig, get_settings
 from zeitnot.data.parts import write_atomic_json, write_parquet_atomic
+from zeitnot.models.registry import code_state, record
 from zeitnot.positions.categories import TRAINABLE
 
 log = logging.getLogger(__name__)
@@ -331,6 +332,7 @@ def _markdown(r: dict[str, Any], cfg: PipelineConfig) -> str:
 
 
 def run(observations_path: Path, out_dir: Path, cfg: PipelineConfig) -> dict[str, Any]:
+    code = code_state()
     obs = pl.read_parquet(observations_path)
     table = fit(obs, cfg)
     report = quality_report(training_rows(obs, cfg), table, cfg)
@@ -346,6 +348,15 @@ def run(observations_path: Path, out_dir: Path, cfg: PipelineConfig) -> dict[str
         "tau_win_pct": cfg.acceptability.tau_win_pct,
     }
     write_atomic_json(out_dir / "_budgets_m0_manifest.json", manifest)
+    record(
+        out_dir,
+        "m0",
+        code=code,
+        positions=observations_path.parent,
+        inputs=[observations_path],
+        cfg=cfg,
+        metrics={"violations": report["violations"]},
+    )
     return report
 
 

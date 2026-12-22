@@ -93,14 +93,14 @@ class Splits:
     train_servable: pl.DataFrame  # for the group-average baselines
 
 
+# The tables of a positions folder that the training table is made of.
+TRAINING_FILES = ("labeled_observations", "position_features", "human_features")
+
+
 def load_splits(folder: Path, cfg: PipelineConfig) -> Splits:
     """The training table of a positions folder, split by game; forced moves are left out."""
     table = (
-        training_table(
-            pl.scan_parquet(folder / "labeled_observations.parquet"),
-            pl.scan_parquet(folder / "position_features.parquet"),
-            pl.scan_parquet(folder / "human_features.parquet"),
-        )
+        training_table(*(pl.scan_parquet(folder / f"{f}.parquet") for f in TRAINING_FILES))
         .filter(pl.col("tc_class").is_in(cfg.time_controls.supported) & (pl.col("n_legal") > 1))
         .sort("game_id", "ply")
         .collect()

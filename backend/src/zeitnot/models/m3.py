@@ -56,10 +56,11 @@ from pyro.infer.autoguide.initialization import init_to_value
 
 from zeitnot.config import M3Config, PipelineConfig, get_settings
 from zeitnot.data.parts import write_atomic_json
-from zeitnot.models.dataset import CONTEXT_FEATURES, POSITION_FEATURES, load_splits
+from zeitnot.models.dataset import CONTEXT_FEATURES, POSITION_FEATURES, TRAINING_FILES, load_splits
 from zeitnot.models.m1 import M1, success_metrics, time_metrics
 from zeitnot.models.m2 import START_S, Scaler
 from zeitnot.models.m2b import M2b, group_cells
+from zeitnot.models.registry import code_state, record
 from zeitnot.positions.human_moves import RATING_FEATURES
 
 log = logging.getLogger(__name__)
@@ -539,6 +540,7 @@ def _markdown(r: dict[str, Any]) -> str:
 
 
 def run(folder: Path, out_dir: Path, cfg: PipelineConfig) -> dict[str, Any]:
+    code = code_state()
     splits = load_splits(folder, cfg)
     reference = pl.read_parquet(folder / "human_reference_features.parquet")
     train = with_reference(splits.train_servable, reference)
@@ -591,6 +593,16 @@ def run(folder: Path, out_dir: Path, cfg: PipelineConfig) -> dict[str, Any]:
     }
     write_atomic_json(out_dir / "m3" / "_report.json", report)
     (out_dir / "m3" / "_report.md").write_text(_markdown(report), encoding="utf-8")
+    names = [*TRAINING_FILES, "human_reference_features"]
+    record(
+        out_dir,
+        "m3",
+        code=code,
+        positions=folder,
+        inputs=[folder / f"{f}.parquet" for f in names],
+        cfg=cfg,
+        metrics={k: report[k]["M3"] for k in ("success", "time")},
+    )
     return report
 
 

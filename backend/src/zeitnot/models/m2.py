@@ -46,9 +46,10 @@ from torch.nn import functional as nnf
 
 from zeitnot.config import M2Config, PipelineConfig, get_settings
 from zeitnot.data.parts import write_atomic_json
-from zeitnot.models.dataset import FEATURES, load_splits
+from zeitnot.models.dataset import FEATURES, TRAINING_FILES, load_splits
 from zeitnot.models.m1 import BAND, M1, group_cdf
 from zeitnot.models.networks import train_network
+from zeitnot.models.registry import code_state, record
 from zeitnot.models.survival import kaplan_meier, metrics
 
 log = logging.getLogger(__name__)
@@ -331,6 +332,7 @@ def _markdown(r: dict[str, Any]) -> str:
 
 
 def run(folder: Path, out_dir: Path, cfg: PipelineConfig) -> dict[str, Any]:
+    code = code_state()
     splits = load_splits(folder, cfg)
     train, valid, test = splits.train, splits.valid, splits.test
     device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -363,6 +365,15 @@ def run(folder: Path, out_dir: Path, cfg: PipelineConfig) -> dict[str, Any]:
     }
     write_atomic_json(out_dir / "m2" / "_report.json", report)
     (out_dir / "m2" / "_report.md").write_text(_markdown(report), encoding="utf-8")
+    record(
+        out_dir,
+        "m2",
+        code=code,
+        positions=folder,
+        inputs=[folder / f"{f}.parquet" for f in TRAINING_FILES],
+        cfg=cfg,
+        metrics=report["models"]["M2"],
+    )
     return report
 
 

@@ -98,6 +98,18 @@ class StoredGrid(Base):
     ratings: Mapped[list[int]]
 
 
+class BudgetLoad(Base):
+    """When which version of a model's budgets was loaded. Together with the time of a
+    serving this tells which registered version its budget came from."""
+
+    __tablename__ = "budget_loads"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    model: Mapped[str] = mapped_column(String(20))
+    version: Mapped[str | None] = mapped_column(String(40))  # null: not a registry file
+    loaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class PositionBudget(Base):
     """Budgets of a single position; the lists run over the model's rating grid.
 

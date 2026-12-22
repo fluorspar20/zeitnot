@@ -36,6 +36,7 @@ from zeitnot.models.dataset import (
     training_table,
 )
 from zeitnot.models.m2b import group_cells
+from zeitnot.models.registry import version_of
 from zeitnot.models.survival import (
     concordance,
     integrated_brier,
@@ -396,6 +397,7 @@ def report(folder: Path, out_dir: Path, puzzles: Path, cfg: PipelineConfig) -> d
     main_cells = budget_table["M2"]["cells"][f"{q:g}"]
     rule_table = rules(models["M1"], models["M2"], test, reference, cfg)
     result: dict[str, Any] = {
+        "versions": {m: version_of(out_dir, m) for m in ("m1", "m2", "m2b", "m3")},
         "test_rows": test.height,
         "tolerance": cfg.validation.tolerance,
         "quantile": q,
@@ -436,7 +438,7 @@ def markdown(r: dict[str, Any]) -> str:
     lines = [
         "# Validation report",
         "",
-        f"Test decisions: {r['test_rows']:,}.",
+        f"Test decisions: {r['test_rows']:,}. Models: {', '.join(r['versions'].values())}.",
         "",
         "## Verdict",
         "",
