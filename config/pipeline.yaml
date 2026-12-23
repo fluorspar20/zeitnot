@@ -129,6 +129,12 @@ trainer:
   min_candidates: 50           # unseen positions wanted per category; the source rating window
                                # around the target widens until it holds this many
 
+analysis:                      # the analysis board after an attempt
+  lines: 3                     # engine lines shown
+  nodes: [100000, 1000000, 4000000]  # one search after another on the same position
+                               # (~0.2, 1 and 4 s): a quick evaluation first, then better ones
+  pv_moves: 6                  # half-moves shown per line
+
 human_moves:
   # Fixed ratings at which every servable position is also shown to Maia-3, for features that
   # describe the position alone.

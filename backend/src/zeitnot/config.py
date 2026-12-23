@@ -9,6 +9,7 @@ Two layers:
 
 from __future__ import annotations
 
+import itertools
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Self
@@ -312,6 +313,18 @@ class TrainerConfig(_Strict):
     human_moves_shown: PositiveInt
 
 
+class AnalysisConfig(_Strict):
+    lines: PositiveInt
+    nodes: list[PositiveInt] = Field(min_length=1)
+    pv_moves: PositiveInt
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if any(a >= b for a, b in itertools.pairwise(self.nodes)):
+            raise ValueError("analysis.nodes must increase from level to level")
+        return self
+
+
 class PipelineConfig(_Strict):
     seed: int
     time_controls: TimeControlConfig
@@ -328,6 +341,7 @@ class PipelineConfig(_Strict):
     budget: BudgetConfig
     target: TargetConfig
     trainer: TrainerConfig
+    analysis: AnalysisConfig
     human_moves: HumanMovesConfig
     split: SplitConfig
     m1: M1Config

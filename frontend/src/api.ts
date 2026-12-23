@@ -90,13 +90,36 @@ export interface AttemptResult {
   source_tc_class: string
 }
 
+/** Scores from White's point of view. */
+export interface AnalysisLine {
+  uci: string
+  san: string
+  cp: number | null
+  mate: number | null
+  white_win_pct: number
+  continuation: string[]
+}
+
+export interface AnalysisResult {
+  level: number
+  final: boolean
+  depth: number
+  lines: AnalysisLine[]
+}
+
 const UNREACHABLE = 'Cannot reach the Zeitnot API. Is scripts/serve_api.py running?'
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
   let response: Response
   try {
     response = await fetch(`/api${path}`, {
       method,
+      ...(signal && { signal }),
       ...(body !== undefined && {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -120,3 +143,5 @@ export const nextPosition = (tcClass: string) =>
   request<ServedPosition>('POST', '/positions/next', { tc_class: tcClass })
 export const submitAttempt = (answer: Answer) =>
   request<AttemptResult>('POST', '/attempts', answer)
+export const analyse = (fen: string, level: number, signal: AbortSignal) =>
+  request<AnalysisResult>('POST', '/analysis', { fen, level }, signal)

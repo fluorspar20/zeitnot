@@ -94,6 +94,29 @@ class Line(BaseModel):
     acceptable: bool
 
 
+class AnalysisIn(_In):
+    fen: str = Field(max_length=100)
+    level: int = Field(default=0, ge=0)  # 0 = quickest; ask for the next while not `final`
+
+
+class AnalysisLine(BaseModel):
+    """Scores from White's point of view (unlike `Line`: the side to move alternates here)."""
+
+    uci: str
+    san: str
+    cp: int | None
+    mate: int | None
+    white_win_pct: float
+    continuation: list[str]  # SAN, after the first move
+
+
+class AnalysisOut(BaseModel):
+    level: int
+    final: bool  # there is no deeper level
+    depth: int
+    lines: list[AnalysisLine]  # best first; empty if the game is over
+
+
 class HumanMove(BaseModel):
     uci: str
     san: str

@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from zeitnot.api.analysis import AnalysedLine, Analyser, StockfishAnalyser, SupersededError
 from zeitnot.api.budgets import budgets_at, budgets_loaded, human_shares
 from zeitnot.api.db import make_engine, session_factory, sessions
 from zeitnot.api.grading import (
@@ -28,6 +29,9 @@ from zeitnot.api.grading import (
     grade_move,
 )
 from zeitnot.api.schemas import (
+    AnalysisIn,
+    AnalysisLine,
+    AnalysisOut,
     AttemptIn,
     AttemptOut,
     ClassBudget,
@@ -360,6 +364,61 @@ def _attempt_out(
     )
 
 
+# --- analysis ----------------------------------------------------------------
+
+
+def _analysis_board(fen: str) -> chess.Board:
+    try:
+        board = chess.Board(fen)
+    except ValueError as e:
+        raise HTTPException(422, "Not a valid position") from e
+    if not board.is_valid():  # Stockfish can crash on impossible positions
+        raise HTTPException(422, "Not a valid position")
+    return board
+
+
+def _analysis_line(board: chess.Board, line: AnalysedLine, pv_moves: int) -> AnalysisLine:
+    board = board.copy(stack=False)
+    sans = []
+    for move in line.pv[:pv_moves]:
+        sans.append(board.san(move))
+        board.push(move)
+    return AnalysisLine(
+        uci=line.pv[0].uci(),
+        san=sans[0],
+        cp=line.cp,
+        mate=line.mate,
+        white_win_pct=line.white_win_pct,
+        continuation=sans[1:],
+    )
+
+
+@router.post("/analysis")
+def analyse_position(
+    body: AnalysisIn, request: Request, user: CurrentUser, cfg: Cfg
+) -> AnalysisOut:
+    """Evaluate a position. Stores nothing; a newer request of the same user stops this one."""
+    levels = len(cfg.analysis.nodes)
+    if body.level >= levels:
+        raise HTTPException(422, f"level must be below {levels}")
+    board = _analysis_board(body.fen)
+    if not any(board.legal_moves):
+        return AnalysisOut(level=body.level, final=True, depth=0, lines=[])
+    analyser: Analyser = request.app.state.analyser
+    try:
+        lines = analyser.analyse(user.id, board, body.level)
+    except SupersededError as e:
+        raise HTTPException(409, str(e)) from e
+    except EngineUnavailableError as e:
+        raise HTTPException(503, str(e)) from e
+    return AnalysisOut(
+        level=body.level,
+        final=body.level == levels - 1,
+        depth=lines[0].depth,
+        lines=[_analysis_line(board, line, cfg.analysis.pv_moves) for line in lines],
+    )
+
+
 # --- application -------------------------------------------------------------
 
 
@@ -368,30 +427,34 @@ def create_app(
     url: str | None = None,
     cfg: PipelineConfig | None = None,
     evaluator: MoveEvaluator | None = None,
+    analyser: Analyser | None = None,
     rng: random.Random | None = None,
 ) -> FastAPI:
     """Build the app; the arguments replace the defaults in tests."""
     settings = get_settings()
     cfg = cfg or settings.load_pipeline()
-    if evaluator is None:
+    if evaluator is None or analyser is None:
         try:
             path = find_stockfish(settings)
         except StockfishNotFoundError as e:
-            log.warning("%s; only moves among the stored engine lines can be graded", e)
+            log.warning("%s; no analysis, and only the stored engine lines can be graded", e)
             path = None
-        evaluator = StockfishEvaluator(path, cfg.engine, cfg.acceptability)
+        evaluator = evaluator or StockfishEvaluator(path, cfg.engine, cfg.acceptability)
+        analyser = analyser or StockfishAnalyser(path, cfg.engine, cfg.analysis, cfg.acceptability)
     engine = make_engine(url or str(settings.database_url))
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         yield
         evaluator.close()
+        analyser.close()
         engine.dispose()
 
     app = FastAPI(title="Zeitnot", lifespan=lifespan)
     app.state.cfg = cfg
     app.state.sessions = session_factory(engine)
     app.state.evaluator = evaluator
+    app.state.analyser = analyser
     app.state.rng = rng or random.Random()  # unseeded: a restart must not repeat the same draws
     app.include_router(router)
     return app

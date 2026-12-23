@@ -1,4 +1,5 @@
-import type { AttemptResult, Line } from '../api'
+import { formatScore } from '../analysis/useAnalysis'
+import type { AttemptResult } from '../api'
 import { categoryLabel, className } from '../labels'
 
 const seconds = (s: number) => `${s.toFixed(1)} s`
@@ -16,18 +17,14 @@ export function headline(r: AttemptResult): string {
   }
 }
 
-function evaluation(line: Line): string {
-  if (line.mate !== null) return `#${line.mate}`
-  const pawns = (line.cp ?? 0) / 100
-  return (pawns > 0 ? '+' : '') + pawns.toFixed(1)
-}
-
 interface Props {
   result: AttemptResult
+  side: 'w' | 'b'
   onNext: () => void
+  onAnalyse: () => void
 }
 
-export function ResultPanel({ result: r, onNext }: Props) {
+export function ResultPanel({ result: r, side, onNext, onAnalyse }: Props) {
   const success = r.acceptable && r.within_budget
   return (
     <section className="result" aria-live="polite">
@@ -79,7 +76,7 @@ export function ResultPanel({ result: r, onNext }: Props) {
         <thead>
           <tr>
             <th>Move</th>
-            <th>Evaluation</th>
+            <th>Evaluation for {side === 'w' ? 'White' : 'Black'}</th>
             <th>Winning chance</th>
             <th></th>
           </tr>
@@ -88,7 +85,7 @@ export function ResultPanel({ result: r, onNext }: Props) {
           {r.lines.map((line) => (
             <tr key={line.uci} className={line.uci === r.move_uci ? 'current' : ''}>
               <td>{line.san}</td>
-              <td>{evaluation(line)}</td>
+              <td>{formatScore(line.cp, line.mate)}</td>
               <td>{line.win_pct.toFixed(0)}%</td>
               <td className={line.acceptable ? 'good' : 'bad'}>{line.acceptable ? 'good' : ''}</td>
             </tr>
@@ -131,9 +128,14 @@ export function ResultPanel({ result: r, onNext }: Props) {
         </a>
         )
       </p>
-      <button type="button" className="primary" autoFocus onClick={onNext}>
-        Next position
-      </button>
+      <div className="actions">
+        <button type="button" className="primary" autoFocus onClick={onNext}>
+          Next position
+        </button>
+        <button type="button" onClick={onAnalyse}>
+          Analyze
+        </button>
+      </div>
     </section>
   )
 }

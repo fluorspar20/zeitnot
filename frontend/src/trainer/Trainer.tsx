@@ -1,6 +1,7 @@
 import { Chess } from 'chess.js'
 import { useState } from 'react'
 import type { Arrow } from 'react-chessboard'
+import { Analysis } from '../analysis/Analysis'
 import type { AttemptResult, Settings } from '../api'
 import { className } from '../labels'
 import { Board } from './Board'
@@ -54,6 +55,8 @@ interface Props {
 export function Trainer({ settings, onOpenSettings }: Props) {
   const [chosenClass, setChosenClass] = useState<string | null>(null)
   const { state, next, answer, resend } = useTrainer()
+  // The attempt being analysed; the next result has another id, so it opens on its panel.
+  const [analysed, setAnalysed] = useState<number | null>(null)
 
   const tcClass = chosenClass ?? settings.default_class
   const position =
@@ -97,88 +100,104 @@ export function Trainer({ settings, onOpenSettings }: Props) {
       </header>
 
       <div className="layout">
-        <div className="play">
-          {position && fen ? (
-            <>
-              <BudgetTimer
-                budgetS={position.budget_s}
-                startedAt={state.phase === 'thinking' ? state.startedAt : null}
-                finalMs={finalMs}
-              />
-              {/* A new key per position: the board starts fresh instead of animating every piece. */}
-              <Board
-                key={position.serving_id}
-                fen={fen}
-                side={position.side}
-                lastMove={opponentMoved ? position.opp_prev_uci : null}
-                arrows={state.phase === 'result' ? resultArrows(state.result) : []}
-                canMove={state.phase === 'thinking'}
-                onMove={answer}
-              />
-            </>
-          ) : (
-            <div className="board empty" />
-          )}
-        </div>
-
-        <aside>
-          {state.phase === 'idle' && (
-            <>
-              <p>
-                You get a position from a real game and a time budget: how long a{' '}
-                {settings.target_rating}-rated player needs to find a good move there. Your
-                opponent’s last move is played first, then the clock starts.
-              </p>
-              <p className="note">
-                The target is your rating ({settings.rating}) plus {settings.target_offset}. Change
-                both in Settings.
-              </p>
-              <button type="button" className="primary" onClick={() => void next(tcClass)}>
-                Start
-              </button>
-            </>
-          )}
-          {state.phase === 'loading' && <p className="note">Loading…</p>}
-          {position && (state.phase === 'intro' || state.phase === 'thinking') && (
-            <>
-              <h2>{position.side === 'w' ? 'White' : 'Black'} to move</h2>
-              <p className="note">
-                {className(position.tc_class)} game, move {position.move_number}
-              </p>
-              <button
-                type="button"
-                className="quiet"
-                disabled={state.phase !== 'thinking'}
-                onClick={() => answer(null)}
-              >
-                Give up and show the answer
-              </button>
-            </>
-          )}
-          {state.phase === 'submitting' && <p className="note">Checking your move…</p>}
-          {state.phase === 'result' && (
-            <ResultPanel result={state.result} onNext={() => void next(tcClass)} />
-          )}
-          {state.phase === 'error' && (
-            <>
-              <p className="error" role="alert">
-                {state.message}
-              </p>
-              <button
-                type="button"
-                className="primary"
-                onClick={() => (state.unsent ? resend() : void next(tcClass))}
-              >
-                Try again
-              </button>
-              {state.unsent && (
-                <button type="button" className="quiet" onClick={() => void next(tcClass)}>
-                  Skip this position
-                </button>
+        {state.phase === 'result' && analysed === state.result.attempt_id ? (
+          <Analysis
+            position={state.position}
+            result={state.result}
+            onBack={() => setAnalysed(null)}
+            onNext={() => void next(tcClass)}
+          />
+        ) : (
+          <>
+            <div className="play">
+              {position && fen ? (
+                <>
+                  <BudgetTimer
+                    budgetS={position.budget_s}
+                    startedAt={state.phase === 'thinking' ? state.startedAt : null}
+                    finalMs={finalMs}
+                  />
+                  {/* A new key per position: the board starts fresh instead of animating every piece. */}
+                  <Board
+                    key={position.serving_id}
+                    fen={fen}
+                    side={position.side}
+                    lastMove={opponentMoved ? position.opp_prev_uci : null}
+                    arrows={state.phase === 'result' ? resultArrows(state.result) : []}
+                    canMove={state.phase === 'thinking'}
+                    onMove={answer}
+                  />
+                </>
+              ) : (
+                <div className="board empty" />
               )}
-            </>
-          )}
-        </aside>
+            </div>
+
+            <aside>
+              {state.phase === 'idle' && (
+                <>
+                  <p>
+                    You get a position from a real game and a time budget: how long a{' '}
+                    {settings.target_rating}-rated player needs to find a good move there. Your
+                    opponent’s last move is played first, then the clock starts.
+                  </p>
+                  <p className="note">
+                    The target is your rating ({settings.rating}) plus {settings.target_offset}. Change
+                    both in Settings.
+                  </p>
+                  <button type="button" className="primary" onClick={() => void next(tcClass)}>
+                    Start
+                  </button>
+                </>
+              )}
+              {state.phase === 'loading' && <p className="note">Loading…</p>}
+              {position && (state.phase === 'intro' || state.phase === 'thinking') && (
+                <>
+                  <h2>{position.side === 'w' ? 'White' : 'Black'} to move</h2>
+                  <p className="note">
+                    {className(position.tc_class)} game, move {position.move_number}
+                  </p>
+                  <button
+                    type="button"
+                    className="quiet"
+                    disabled={state.phase !== 'thinking'}
+                    onClick={() => answer(null)}
+                  >
+                    Give up and show the answer
+                  </button>
+                </>
+              )}
+              {state.phase === 'submitting' && <p className="note">Checking your move…</p>}
+              {state.phase === 'result' && (
+                <ResultPanel
+                  result={state.result}
+                  side={state.position.side}
+                  onNext={() => void next(tcClass)}
+                  onAnalyse={() => setAnalysed(state.result.attempt_id)}
+                />
+              )}
+              {state.phase === 'error' && (
+                <>
+                  <p className="error" role="alert">
+                    {state.message}
+                  </p>
+                  <button
+                    type="button"
+                    className="primary"
+                    onClick={() => (state.unsent ? resend() : void next(tcClass))}
+                  >
+                    Try again
+                  </button>
+                  {state.unsent && (
+                    <button type="button" className="quiet" onClick={() => void next(tcClass)}>
+                      Skip this position
+                    </button>
+                  )}
+                </>
+              )}
+            </aside>
+          </>
+        )}
       </div>
     </main>
   )

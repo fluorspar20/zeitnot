@@ -14,6 +14,7 @@
   color: var(--text);
 }
 * { box-sizing: border-box; }
+html { scrollbar-gutter: stable; } /* no sideways jump between long and short pages */
 body { margin: 0; }
 main { max-width: 1080px; margin: 0 auto; padding: 16px; }
 
@@ -64,6 +65,28 @@ tr.current td { font-weight: 600; }
 
 button.push { margin-left: auto; }
 
+/* Same height as the timer, so the board does not move when the analysis opens. */
+.eval-status { display: flex; align-items: center; justify-content: space-between; height: 24px; margin-bottom: 12px; font-variant-numeric: tabular-nums; }
+.stale { opacity: 0.5; }
+.board-with-bar { position: relative; }
+/* In the gap right of the board, so the board keeps its size. */
+.eval-bar {
+  position: absolute; top: 0; bottom: 0; right: -20px; width: 14px; display: flex; flex-direction: column;
+  justify-content: flex-end; background: #2b2e33; border: 1px solid var(--muted); border-radius: 3px; overflow: hidden;
+}
+.eval-bar.flipped { justify-content: flex-start; }
+.eval-white { background: #f4f2ec; transition: height 0.3s; }
+
+.moves { max-height: 9em; overflow-y: auto; margin-bottom: 12px; }
+.moves > span { display: inline-block; margin-right: 6px; }
+button.move { padding: 1px 6px; border-color: transparent; font-weight: 600; }
+button.move:hover { border-color: var(--line); }
+button.move[aria-current] { background: var(--accent); color: var(--on-accent); }
+.engine-lines { list-style: none; margin: 0 0 12px; padding: 0; }
+.engine-lines li { padding: 4px 0; border-bottom: 1px solid var(--line); }
+.score { display: inline-block; width: 3.5em; font-variant-numeric: tabular-nums; }
+.actions.end { margin-top: 24px; }
+
 .settings { max-width: 640px; }
 .settings section { padding: 16px 0; border-top: 1px solid var(--line); }
 .settings h2 { font-size: 1.05rem; }
@@ -79,7 +102,7 @@ button.push { margin-left: auto; }
 .mix small { display: block; color: var(--muted); }
 .mix output { text-align: right; font-variant-numeric: tabular-nums; }
 input { accent-color: var(--accent); }
-.actions { display: flex; gap: 12px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 8px; }
 
 .note { color: var(--muted); font-size: 0.9rem; }
 .good { color: var(--good); }
@@ -88,4 +111,5 @@ input { accent-color: var(--accent); }
 
 @media (max-width: 800px) {
   .layout { grid-template-columns: minmax(0, 1fr); }
+  .eval-bar { right: -13px; width: 10px; }
 }

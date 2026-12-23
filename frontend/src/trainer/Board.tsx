@@ -6,7 +6,7 @@ import { ANIMATION_MS } from './useTrainer'
 interface Props {
   fen: string
   side: 'w' | 'b'
-  /** Squares of the opponent's last move. */
+  /** The last move, in UCI: its squares are marked. */
   lastMove: string | null
   arrows: Arrow[]
   canMove: boolean
@@ -31,6 +31,13 @@ export function Board({ fen, side, lastMove, arrows, canMove, onMove }: Props) {
   const legal = useMemo(() => new Chess(fen).moves({ verbose: true }), [fen])
   const [selected, setSelected] = useState<string | null>(null)
   const [promotion, setPromotion] = useState<{ from: string; to: string } | null>(null)
+  // The position can change under an open selection (undo in the analysis): drop it then.
+  const [shownFen, setShownFen] = useState(fen)
+  if (fen !== shownFen) {
+    setShownFen(fen)
+    setSelected(null)
+    setPromotion(null)
+  }
   const from = canMove ? selected : null
 
   function tryMove(source: string, target: string): boolean {
