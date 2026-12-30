@@ -308,3 +308,51 @@ class MistakeResultOut(ResultOut):
     next_in_days: int
     game: MistakeGame
     queue: MistakeQueue
+
+
+# --- think or move? ----------------------------------------------------------
+
+
+class DrillPosition(BaseModel):
+    drill_id: int
+    fen: str
+    prev_fen: str
+    opp_prev_uci: str
+    move_number: int
+    side: Literal["w", "b"]
+    tc_class: str
+    show_s: float  # the board is hidden after this time
+
+
+class DrillAnswerIn(_In):
+    drill_id: int
+    critical: bool  # "slow down"
+    time_ms: int = Field(ge=0, le=MAX_TIME_MS)
+
+
+class HitRate(BaseModel):
+    correct: int
+    shown: int
+
+
+class DrillStats(BaseModel):
+    """Over the latest `recent` answers."""
+
+    critical: HitRate
+    calm: HitRate
+    recent: int
+    show_s: float
+    rating: int  # whose mistakes decide what is critical
+    critical_min_error: float
+    calm_max_error: float
+
+
+class DrillResultOut(BaseModel):
+    drill_id: int
+    correct: bool
+    critical: bool
+    error_rate: float
+    rating: int
+    category: str
+    lines: list[Line]
+    stats: DrillStats

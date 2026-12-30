@@ -10,9 +10,10 @@ interface Props {
   onOpenSettings: () => void
   onOpenGames: () => void
   onOpenMistakes: () => void
+  onOpenDrill: () => void
 }
 
-export function Trainer({ settings, onOpenSettings, onOpenGames, onOpenMistakes }: Props) {
+export function Trainer({ settings, onOpenSettings, onOpenGames, onOpenMistakes, onOpenDrill }: Props) {
   const [chosenClass, setChosenClass] = useState<string | null>(null)
   const trainer = useTrainer(submitAttempt)
   const { phase } = trainer.state
@@ -42,7 +43,10 @@ export function Trainer({ settings, onOpenSettings, onOpenGames, onOpenMistakes 
         <span className="note" title="All ratings follow the Lichess scale">
           Target {settings.target_rating} (Lichess rating)
         </span>
-        <button type="button" className="quiet push" disabled={!between} onClick={onOpenGames}>
+        <button type="button" className="quiet push" disabled={!between} onClick={onOpenDrill}>
+          Think or move?
+        </button>
+        <button type="button" className="quiet" disabled={!between} onClick={onOpenGames}>
           My games
         </button>
         <button type="button" className="quiet" disabled={!between} onClick={onOpenMistakes}>

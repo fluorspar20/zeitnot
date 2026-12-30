@@ -222,6 +222,49 @@ export interface MistakeResult extends Result {
   queue: MistakeQueue
 }
 
+export interface DrillPosition {
+  drill_id: number
+  fen: string
+  prev_fen: string
+  opp_prev_uci: string
+  move_number: number
+  side: 'w' | 'b'
+  tc_class: string
+  show_s: number
+}
+
+export interface DrillAnswer {
+  drill_id: number
+  critical: boolean
+  time_ms: number
+}
+
+export interface HitRate {
+  correct: number
+  shown: number
+}
+
+export interface DrillStats {
+  critical: HitRate
+  calm: HitRate
+  recent: number
+  show_s: number
+  rating: number
+  critical_min_error: number
+  calm_max_error: number
+}
+
+export interface DrillResult {
+  drill_id: number
+  correct: boolean
+  critical: boolean
+  error_rate: number
+  rating: number
+  category: string
+  lines: Line[]
+  stats: DrillStats
+}
+
 const UNREACHABLE = 'Cannot reach the Zeitnot API. Is scripts/serve_api.py running?'
 
 async function request<T>(
@@ -275,3 +318,7 @@ export const addMistake = (gameId: number, ply: number) =>
   request<{ id: number }>('POST', '/mistakes', { game_id: gameId, ply })
 export const removeMistake = (id: number) =>
   request<undefined>('DELETE', `/mistakes/${id}`)
+export const getDrillStats = () => request<DrillStats>('GET', '/criticality')
+export const nextDrill = () => request<DrillPosition>('POST', '/criticality/next')
+export const answerDrill = (a: DrillAnswer) =>
+  request<DrillResult>('POST', '/criticality/answers', a)

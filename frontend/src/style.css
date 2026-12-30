@@ -145,6 +145,8 @@ input { accent-color: var(--accent); }
 .chance .note { position: absolute; left: 0; font-size: 0.75rem; line-height: 1; }
 .chance-top { top: 0; }
 .chance-bottom { bottom: 0; }
+/* No timer above the board here, so the hidden board needs no room for one. */
+.drill .board.empty { margin-top: 0; }
 .review .play { max-width: min(100%, calc(100dvh - 130px)); }
 .findings { margin: 0 0 12px; padding-left: 20px; }
 .mark { font-size: 0.85rem; font-weight: 600; padding: 2px 8px; border: 2px solid; border-radius: 6px; }

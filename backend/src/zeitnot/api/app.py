@@ -27,6 +27,7 @@ from zeitnot.api.budgets import (
 )
 from zeitnot.api.db import make_engine, session_factory
 from zeitnot.api.deps import Cfg, CurrentUser, Db
+from zeitnot.api.drill import router as drill_router
 from zeitnot.api.game_analysis import GameAnalyst, MoveLabeler, StockfishLabeler
 from zeitnot.api.games import router as games_router
 from zeitnot.api.grading import (
@@ -439,4 +440,5 @@ def create_app(
     app.include_router(router)
     app.include_router(games_router)
     app.include_router(mistakes_router)
+    app.include_router(drill_router)
     return app

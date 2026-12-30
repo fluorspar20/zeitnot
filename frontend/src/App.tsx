@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { type Settings, getSettings } from './api'
+import { DrillPage } from './drill/DrillPage'
 import { ReviewPage } from './games/ReviewPage'
 import { GamesPage } from './games/GamesPage'
 import { MistakesPage } from './mistakes/MistakesPage'
@@ -9,7 +10,7 @@ import { Trainer } from './trainer/Trainer'
 export function App() {
   const [settings, setSettings] = useState<Settings | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [page, setPage] = useState<'trainer' | 'settings' | 'games' | 'mistakes'>('trainer')
+  const [page, setPage] = useState<'trainer' | 'settings' | 'games' | 'mistakes' | 'drill'>('trainer')
 
   const [reviewed, setReviewed] = useState<number | null>(null)
 
@@ -45,6 +46,7 @@ export function App() {
       <ReviewPage key={reviewed} gameId={reviewed} onBack={() => setReviewed(null)} />
     )
   }
+  if (page === 'drill') return <DrillPage onBack={() => setPage('trainer')} />
   if (page === 'mistakes') return <MistakesPage onBack={() => setPage('trainer')} />
   return (
     <Trainer
@@ -52,6 +54,7 @@ export function App() {
       onOpenSettings={() => setPage('settings')}
       onOpenGames={() => setPage('games')}
       onOpenMistakes={() => setPage('mistakes')}
+      onOpenDrill={() => setPage('drill')}
     />
   )
 }

@@ -343,3 +343,24 @@ class MistakeReview(Base):
     within_budget: Mapped[bool | None]
     graded_by: Mapped[str | None] = mapped_column(String(10))
     grade: Mapped[str | None] = mapped_column(String(10))  # "again" | "hard" | "good"
+
+
+class DrillItem(Base):
+    """A position shown in the drill "Think or move?", with the right answer fixed then.
+    Without an answer (nulls) the user left; the position still counts as seen."""
+
+    __tablename__ = "drill_items"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    position_id: Mapped[str] = mapped_column(ForeignKey("positions.id"))
+    rating: Mapped[int]  # the user's own: whose errors count
+    tc_class: Mapped[str] = mapped_column(String(20))
+    critical: Mapped[bool]
+    error_rate: Mapped[float]  # share of players at this rating without a good move
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    said_critical: Mapped[bool | None]
+    time_ms: Mapped[int | None]
+
+    __table_args__ = (Index("ix_drill_items_seen", "user_id", "position_id"),)

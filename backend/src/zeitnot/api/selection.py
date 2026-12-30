@@ -21,7 +21,7 @@ from sqlalchemy import ColumnElement, and_, exists, select
 from sqlalchemy.orm import Session
 
 from zeitnot.api.budgets import CATEGORY_MODELS
-from zeitnot.api.tables import Position, PositionBudget, Serving
+from zeitnot.api.tables import DrillItem, Position, PositionBudget, Serving
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,13 +40,19 @@ def _suitable(model: str, tc_class: str, target: int) -> ColumnElement[bool]:
     )
 
 
+def unseen(user_id: int) -> ColumnElement[bool]:
+    """Neither in the Trainer nor in the drill, which shows the answer as well."""
+    trained = exists().where(Serving.user_id == user_id, Serving.position_id == Position.id)
+    drilled = exists().where(DrillItem.user_id == user_id, DrillItem.position_id == Position.id)
+    return and_(~trained, ~drilled)
+
+
 def _candidates(user_id: int, category: str, target: int, half_width: int) -> ColumnElement[bool]:
-    seen = exists().where(Serving.user_id == user_id, Serving.position_id == Position.id)
     return and_(
         Position.active,
         Position.category == category,
         Position.source_rating.between(target - half_width, target + half_width),
-        ~seen,
+        unseen(user_id),
     )
 
 

@@ -156,6 +156,13 @@ mistakes:                      # My Mistakes: weak moves from the user's games, 
   early_h: 8                   # reviews come due this many hours early, so that an evening's
                                # practice can be repeated the next morning
 
+drill:                         # "Think or move?": recognise at a glance what deserves time
+  show_s: 5                    # the board is hidden after this many seconds
+  critical_min_error: 0.4      # slow down: few good moves, and at least this share of players
+                               # at the user's rating plays none of them
+  calm_max_error: 0.25         # move fast: a calm position with at most this share
+  recent: 100                  # the hit rates cover this many answers
+
 human_moves:
   # Fixed ratings at which every servable position is also shown to Maia-3, for features that
   # describe the position alone.

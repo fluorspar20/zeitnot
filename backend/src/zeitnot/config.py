@@ -347,6 +347,19 @@ class MistakesConfig(_Strict):
     early_h: float = Field(ge=0, lt=24)
 
 
+class DrillConfig(_Strict):
+    show_s: float = Field(gt=0)
+    critical_min_error: float = Field(gt=0, lt=1)
+    calm_max_error: float = Field(gt=0, lt=1)
+    recent: PositiveInt
+
+    @model_validator(mode="after")
+    def _apart(self) -> DrillConfig:
+        if self.calm_max_error >= self.critical_min_error:
+            raise ValueError("calm_max_error must be below critical_min_error")
+        return self
+
+
 class PipelineConfig(_Strict):
     seed: int
     time_controls: TimeControlConfig
@@ -367,6 +380,7 @@ class PipelineConfig(_Strict):
     games: GamesConfig
     review: ReviewConfig
     mistakes: MistakesConfig
+    drill: DrillConfig
     human_moves: HumanMovesConfig
     split: SplitConfig
     m1: M1Config
