@@ -25,11 +25,12 @@ interface Props {
   played: { uci: string; san: string; by: 'you' | 'opponent' } | null
   backLabel: string
   onBack: () => void
+  nextLabel?: string
   onNext?: () => void
 }
 
 /** Play moves for both sides from a position and see the engine's evaluation. */
-export function Analysis({ root, bottom, played, backLabel, onBack, onNext }: Props) {
+export function Analysis({ root, bottom, played, backLabel, onBack, nextLabel, onNext }: Props) {
   const a = useAnalysis(root.fen, root.side, root.lines)
   const { step, goTo } = a
 
@@ -177,7 +178,7 @@ export function Analysis({ root, bottom, played, backLabel, onBack, onNext }: Pr
         <div className="actions end">
           {onNext && (
             <button type="button" className="primary" onClick={onNext}>
-              Next position
+              {nextLabel}
             </button>
           )}
           <button type="button" className="quiet" onClick={onBack}>

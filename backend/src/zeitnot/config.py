@@ -341,6 +341,12 @@ class ReviewConfig(_Strict):
     long_think_factor: float = Field(gt=1)
 
 
+class MistakesConfig(_Strict):
+    min_loss_win_pct: float = Field(gt=0)
+    new_per_day: PositiveInt
+    early_h: float = Field(ge=0, lt=24)
+
+
 class PipelineConfig(_Strict):
     seed: int
     time_controls: TimeControlConfig
@@ -360,6 +366,7 @@ class PipelineConfig(_Strict):
     analysis: AnalysisConfig
     games: GamesConfig
     review: ReviewConfig
+    mistakes: MistakesConfig
     human_moves: HumanMovesConfig
     split: SplitConfig
     m1: M1Config

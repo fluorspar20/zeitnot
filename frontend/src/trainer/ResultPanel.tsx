@@ -1,10 +1,11 @@
 import { formatScore } from '../analysis/useAnalysis'
-import type { AttemptResult } from '../api'
+import type { ReactNode } from 'react'
+import type { Result } from '../api'
 import { categoryLabel, className } from '../labels'
 
 const seconds = (s: number) => `${s.toFixed(1)} s`
 
-export function headline(r: AttemptResult): string {
+export function headline(r: Result): string {
   switch (r.verdict) {
     case 'no-move':
       return 'No move played'
@@ -18,13 +19,19 @@ export function headline(r: AttemptResult): string {
 }
 
 interface Props {
-  result: AttemptResult
+  result: Result
   side: 'w' | 'b'
+  budgetNote: string
+  nextLabel: string
   onNext: () => void
   onAnalyse: () => void
+  /** More about where the position came from. */
+  children: ReactNode
 }
 
-export function ResultPanel({ result: r, side, onNext, onAnalyse }: Props) {
+export function ResultPanel({
+  result: r, side, budgetNote, nextLabel, onNext, onAnalyse, children,
+}: Props) {
   const success = r.acceptable && r.within_budget
   return (
     <section className="result" aria-live="polite">
@@ -67,7 +74,7 @@ export function ResultPanel({ result: r, side, onNext, onAnalyse }: Props) {
         </tbody>
       </table>
       <p className="note">
-        Estimated for this position from real games.
+        {budgetNote}
         {Object.values(r.budgets).some((b) => b.sparse) && ' * Based on few games at this rating.'}
       </p>
 
@@ -93,44 +100,11 @@ export function ResultPanel({ result: r, side, onNext, onAnalyse }: Props) {
         </tbody>
       </table>
 
-      {r.human_moves.length > 0 && (
-        <>
-          <h3>What {r.target_rating}s play here</h3>
-          <table>
-            <thead>
-              <tr>
-                <th>Move</th>
-                <th>Share</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {r.human_moves.map((m) => (
-                <tr key={m.uci} className={m.uci === r.move_uci ? 'current' : ''}>
-                  <td>{m.san}</td>
-                  <td>{m.share < 0.01 ? '<1' : Math.round(m.share * 100)}%</td>
-                  <td className={m.acceptable ? 'good' : 'bad'}>
-                    {m.acceptable === null ? '' : m.acceptable ? 'good' : 'not good'}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="note">Predicted by Maia-3, a model of human play trained on blitz games.</p>
-        </>
-      )}
-
       <p>{categoryLabel(r.category).join(': ')}</p>
-      <p className="note">
-        From a {r.source_tc_class} game by a {r.source_rating} player (
-        <a href={r.source_url} target="_blank" rel="noreferrer">
-          view on Lichess
-        </a>
-        )
-      </p>
+      {children}
       <div className="actions">
         <button type="button" className="primary" autoFocus onClick={onNext}>
-          Next position
+          {nextLabel}
         </button>
         <button type="button" onClick={onAnalyse}>
           Analyze

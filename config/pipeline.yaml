@@ -150,6 +150,12 @@ review:                        # Time Review of an imported game
   long_think_factor: 3         # a think in a calm position is "long" beyond this many times
                                # the typical (median) time for that kind of position
 
+mistakes:                      # My Mistakes: weak moves from the user's games, repeated
+  min_loss_win_pct: 10         # points of win% a move must lose to be collected
+  new_per_day: 10              # new ones per day; reviews that are due are not limited
+  early_h: 8                   # reviews come due this many hours early, so that an evening's
+                               # practice can be repeated the next morning
+
 human_moves:
   # Fixed ratings at which every servable position is also shown to Maia-3, for features that
   # describe the position alone.

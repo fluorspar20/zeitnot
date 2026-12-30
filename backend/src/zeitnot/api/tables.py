@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any, ClassVar
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Index, String, UniqueConstraint
+from sqlalchemy import JSON, DateTime, ForeignKey, Index, String, UniqueConstraint, false
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -264,6 +264,7 @@ class Game(Base):
     clocks: Mapped[list[float]]
     think_s: Mapped[list[float]]
     status: Mapped[str] = mapped_column(String(10))  # analysis: "pending" | "done" | "failed"
+    mistakes_collected: Mapped[bool] = mapped_column(default=False, server_default=false())
 
     __table_args__ = (
         UniqueConstraint("account_id", "site_game_id", name="uq_games_site"),
@@ -283,3 +284,62 @@ class GameMove(Base):
     best_win_pct: Mapped[float]
     played_win_pct: Mapped[float]
     loss_win_pct: Mapped[float]
+
+
+class Mistake(Base):
+    """A position from the user's games to train again: a card for spaced repetition.
+
+    One card per position, however many games it occurred in; ``game_id`` and ``ply`` name
+    the first of them seen, whose engine lines are used.
+    """
+
+    __tablename__ = "mistakes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    game_id: Mapped[int] = mapped_column(ForeignKey("games.id"), index=True)
+    ply: Mapped[int]  # from 1
+    position_key: Mapped[str] = mapped_column(String(100))  # FEN without the move counters
+    fen: Mapped[str] = mapped_column(String(100))
+    prev_fen: Mapped[str] = mapped_column(String(100))  # before the opponent's last move
+    category: Mapped[str] = mapped_column(String(20))
+    phase: Mapped[str] = mapped_column(String(12))
+    added_by: Mapped[str] = mapped_column(String(10))  # "analysis" | "user"
+    status: Mapped[str] = mapped_column(String(10))  # "active" | "removed"
+    ease: Mapped[float]
+    interval_days: Mapped[int]
+    repetitions: Mapped[int]
+    introduced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # null: new
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # null: new
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "position_key", name="uq_mistakes_position"),
+        Index("ix_mistakes_due", "user_id", "status", "due_at"),
+    )
+
+
+class MistakeReview(Base):
+    """A card shown to the user, with its terms fixed then; answered or abandoned (nulls)."""
+
+    __tablename__ = "mistake_reviews"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    mistake_id: Mapped[int] = mapped_column(ForeignKey("mistakes.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    tc_class: Mapped[str] = mapped_column(String(20))
+    target_rating: Mapped[int]
+    budget_model: Mapped[str] = mapped_column(String(20))
+    strictness: Mapped[str] = mapped_column(String(10))
+    budget_s: Mapped[float]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    time_ms: Mapped[int | None]
+    move_uci: Mapped[str | None] = mapped_column(String(5))
+    played_win_pct: Mapped[float | None]
+    loss_win_pct: Mapped[float | None]
+    acceptable: Mapped[bool | None]
+    is_best: Mapped[bool | None]
+    within_budget: Mapped[bool | None]
+    graded_by: Mapped[str | None] = mapped_column(String(10))
+    grade: Mapped[str | None] = mapped_column(String(10))  # "again" | "hard" | "good"

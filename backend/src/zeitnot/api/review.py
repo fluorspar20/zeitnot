@@ -18,12 +18,14 @@ All of this is hindsight: during the game nobody is told that a position is calm
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any, Literal
 
 import chess
 import polars as pl
 
+from zeitnot.api.tables import Game, GameMove
 from zeitnot.config import PipelineConfig
 from zeitnot.engine.winpct import is_acceptable
 from zeitnot.positions.categories import category_expr
@@ -73,6 +75,21 @@ class Summary:
 def clocks_before(clocks: list[float], base_s: float) -> list[float]:
     """The mover's clock when each position appeared."""
     return [clocks[i - 2] if i >= 2 else float(base_s) for i in range(len(clocks))]
+
+
+def labeled_moves(game: Game, rows: Iterable[GameMove]) -> list[LabeledMove]:
+    before = clocks_before(game.clocks, game.base_s)
+    return [
+        LabeledMove(
+            ply=m.ply,
+            think_s=game.think_s[m.ply - 1],
+            clock_before_s=before[m.ply - 1],
+            lines=m.lines,
+            best_win_pct=m.best_win_pct,
+            loss_win_pct=m.loss_win_pct,
+        )
+        for m in rows
+    ]
 
 
 def categories(moves: list[str], labeled: list[LabeledMove], cfg: PipelineConfig) -> list[str]:

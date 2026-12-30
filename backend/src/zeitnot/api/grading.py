@@ -17,6 +17,7 @@ from typing import Any, Protocol
 import chess
 import chess.engine
 
+from zeitnot.api.schemas import Line, Verdict
 from zeitnot.config import AcceptabilityConfig, EngineConfig
 from zeitnot.engine.stockfish import new_engine
 from zeitnot.engine.winpct import is_acceptable, move_loss, win_pct
@@ -125,3 +126,25 @@ def grade_move(
         is_best=move.uci() == best["uci"],
         graded_by="lines" if stored else "engine",
     )
+
+
+def verdict(move_uci: str | None, is_best: bool, acceptable: bool) -> Verdict:
+    if move_uci is None:
+        return "no-move"
+    if is_best:
+        return "best"
+    return "acceptable" if acceptable else "inaccurate"
+
+
+def lines_out(fen: str, lines: list[dict[str, Any]], acc: AcceptabilityConfig) -> list[Line]:
+    """Stored engine lines (best first) for display."""
+    board = chess.Board(fen)
+    best = lines[0]["win_pct"]
+    return [
+        Line(
+            **line,
+            san=board.san(chess.Move.from_uci(line["uci"])),
+            acceptable=is_acceptable(best - line["win_pct"], acc),
+        )
+        for line in lines
+    ]

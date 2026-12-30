@@ -12,6 +12,7 @@ const judged = (changes: Partial<MoveReview>): MoveReview => ({
   category: 'quiet', critical: false, typical_s: 10, weak: false, verdict: null,
   best_win_pct: 55, played_win_pct: 55, loss_win_pct: 0,
   lines: [{ uci: 'b1c3', san: 'Nc3', cp: 40, mate: null, win_pct: 55, acceptable: true }],
+  can_practice: true, mistake_id: null,
   ...changes,
 })
 const move = (ply: number, uci: string, san: string, fen: string, think_s: number): ReviewMove => ({
@@ -56,11 +57,19 @@ const DONE: GameReview = {
 
 let state: GameReview
 let asked: number
+let changes: string[]
 beforeEach(() => {
   vi.useFakeTimers()
   asked = 0
+  changes = []
   state = DONE
-  vi.stubGlobal('fetch', async () => {
+  vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
+    if (init.method !== 'GET') {
+      changes.push(`${init.method} ${path} ${init.body ?? ''}`)
+      return init.method === 'POST'
+        ? new Response('{"id": 9}')
+        : new Response(null, { status: 204 })
+    }
     asked++
     return new Response(JSON.stringify(state))
   })
@@ -125,4 +134,15 @@ test('the analysis starts at the position shown and returns to it', async () => 
   fireEvent.keyDown(window, { key: 'ArrowLeft' }) // belongs to the analysis now
   fireEvent.click(screen.getByRole('button', { name: 'Back to the review' }))
   expect(screen.getByRole('heading', { name: /2\. Nf3/ })).toBeTruthy()
+})
+
+test('a position can be put into my mistakes and taken out again', async () => {
+  await open()
+  fireEvent.click(timeline().getByRole('button', { name: /Nf3/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Add to my mistakes' }))
+  await wait(0)
+  fireEvent.click(screen.getByRole('button', { name: 'Remove from my mistakes' }))
+  await wait(0)
+  expect(screen.getByRole('button', { name: 'Add to my mistakes' })).toBeTruthy()
+  expect(changes).toEqual(['POST /api/mistakes {"game_id":5,"ply":3}', 'DELETE /api/mistakes/9 '])
 })

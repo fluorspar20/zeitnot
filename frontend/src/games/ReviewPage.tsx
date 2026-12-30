@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { Arrow } from 'react-chessboard'
 import { Analysis } from '../analysis/Analysis'
 import { formatScore } from '../analysis/useAnalysis'
-import { type GameReview, type ReviewMove, getReview } from '../api'
+import { type GameReview, type ReviewMove, addMistake, getReview, removeMistake } from '../api'
 import { categoryLabel, className } from '../labels'
 import { Board } from '../trainer/Board'
 import { Timeline } from './Timeline'
@@ -19,6 +19,13 @@ const arrow = (uci: string, color: string): Arrow => ({
   startSquare: uci.slice(0, 2),
   endSquare: uci.slice(2, 4),
   color,
+})
+
+const withMistake = (d: GameReview, ply: number, id: number | null): GameReview => ({
+  ...d,
+  moves: d.moves.map((m) =>
+    m.ply === ply && m.review ? { ...m, review: { ...m.review, mistake_id: id } } : m,
+  ),
 })
 
 function SummaryText({ r }: { r: GameReview }) {
@@ -125,6 +132,18 @@ export function ReviewPage({ gameId, onBack }: { gameId: number; onBack: () => v
       clearTimeout(timer)
     }
   }, [gameId, looks, more])
+
+  const toggle = async (m: ReviewMove) => {
+    const id = m.review?.mistake_id ?? null
+    try {
+      const now = id === null ? (await addMistake(gameId, m.ply)).id : null
+      if (id !== null) await removeMistake(id)
+      setData((d) => d && withMistake(d, m.ply, now))
+      setError(null)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }
 
   const last = data?.moves.length ?? 0
   const go = useCallback((to: number) => setIndex(Math.max(0, Math.min(last, to))), [last])
@@ -242,6 +261,18 @@ export function ReviewPage({ gameId, onBack }: { gameId: number; onBack: () => v
                 <MoveDetails m={current} mine={isMine(current)} />
               ) : (
                 <h2>End of the game</h2>
+              )}
+              {current?.review?.can_practice && (
+                <button
+                  type="button"
+                  key={current.ply}
+                  className="quiet"
+                  onClick={() => void toggle(current)}
+                >
+                  {current.review.mistake_id === null
+                    ? 'Add to my mistakes'
+                    : 'Remove from my mistakes'}
+                </button>
               )}
               {best && (
                 <p className="note">

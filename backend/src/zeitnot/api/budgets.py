@@ -16,7 +16,10 @@ from zeitnot.api.tables import (
     PositionBudget,
     PositionMoves,
     StoredGrid,
+    User,
+    UserSettings,
 )
+from zeitnot.config import PipelineConfig
 
 CATEGORY_MODELS = {"m0"}  # models with one budget per category instead of per position
 HUMAN_GRID = "human"
@@ -31,6 +34,16 @@ class Budget:
 
     def seconds(self, strictness: str) -> float:
         return self.budget_strict_s if strictness == "strict" else self.budget_s
+
+
+def target_rating(user: User, settings: UserSettings, cfg: PipelineConfig) -> int:
+    """Rating + offset, kept inside the range the budgets cover."""
+    grid = cfg.budget.rating_grid
+    return max(grid.min, min(grid.max, user.rating + settings.target_offset))
+
+
+def within_budget(move_uci: str | None, time_ms: int, budget_s: float, cfg: PipelineConfig) -> bool:
+    return move_uci is not None and time_ms / 1000 <= budget_s + cfg.budget.grace_s
 
 
 def _at(rows: list[CategoryBudget], rating: int) -> Budget:

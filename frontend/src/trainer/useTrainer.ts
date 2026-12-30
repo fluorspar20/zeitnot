@@ -1,23 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import {
-  type Answer,
-  type AttemptResult,
-  type ServedPosition,
-  nextPosition,
-  submitAttempt,
-} from '../api'
+import type { Answer, Result, ServedPosition } from '../api'
 
 /** The position before the opponent's move is shown this long, then the move is animated. */
 export const INTRO_HOLD_MS = 700
 export const ANIMATION_MS = 300
 
-export type TrainerState =
+export type TrainerState<R extends Result = Result> =
   | { phase: 'idle' }
   | { phase: 'loading' }
   | { phase: 'intro'; position: ServedPosition; opponentMoved: boolean }
   | { phase: 'thinking'; position: ServedPosition; startedAt: number }
   | { phase: 'submitting'; position: ServedPosition; answer: Answer }
-  | { phase: 'result'; position: ServedPosition; result: AttemptResult }
+  | { phase: 'result'; position: ServedPosition; result: R }
   | { phase: 'error'; message: string; unsent?: { position: ServedPosition; answer: Answer } }
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -27,17 +21,19 @@ const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
  *
  * The clock starts only when the opponent's move has finished moving, and is read from
  * performance.now(), which is monotonic and unaffected by rendering delays.
+ *
+ * `submit` must be the same function on every render.
  */
-export function useTrainer() {
-  const [state, setState] = useState<TrainerState>({ phase: 'idle' })
+export function useTrainer<R extends Result>(submit: (answer: Answer) => Promise<R>) {
+  const [state, setState] = useState<TrainerState<R>>({ phase: 'idle' })
   // A move and the end of the budget can both arrive before the next render; only the
   // first one counts.
   const answered = useRef(false)
 
-  const next = useCallback(async (tcClass: string) => {
+  const next = useCallback(async (load: () => Promise<ServedPosition>) => {
     setState({ phase: 'loading' })
     try {
-      const position = await nextPosition(tcClass)
+      const position = await load()
       answered.current = false
       setState({ phase: 'intro', position, opponentMoved: false })
     } catch (e) {
@@ -48,12 +44,12 @@ export function useTrainer() {
   const send = useCallback(async (position: ServedPosition, answer: Answer) => {
     setState({ phase: 'submitting', position, answer })
     try {
-      setState({ phase: 'result', position, result: await submitAttempt(answer) })
+      setState({ phase: 'result', position, result: await submit(answer) })
     } catch (e) {
       // Keep the answer: resending it is safe, the server stores one attempt per serving.
       setState({ phase: 'error', message: messageOf(e), unsent: { position, answer } })
     }
-  }, [])
+  }, [submit])
 
   /** Answer with a move, or with null for "no move". */
   const answer = useCallback(
@@ -101,3 +97,5 @@ export function useTrainer() {
 
   return { state, next, answer, resend }
 }
+
+export type TrainerControls<R extends Result> = ReturnType<typeof useTrainer<R>>

@@ -18,7 +18,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from zeitnot.api.analysis import AnalysedLine, Analyser, StockfishAnalyser, SupersededError
-from zeitnot.api.budgets import budgets_at, budgets_loaded, human_shares
+from zeitnot.api.budgets import (
+    budgets_at,
+    budgets_loaded,
+    human_shares,
+    target_rating,
+    within_budget,
+)
 from zeitnot.api.db import make_engine, session_factory
 from zeitnot.api.deps import Cfg, CurrentUser, Db
 from zeitnot.api.game_analysis import GameAnalyst, MoveLabeler, StockfishLabeler
@@ -29,8 +35,11 @@ from zeitnot.api.grading import (
     MoveEvaluator,
     StockfishEvaluator,
     grade_move,
+    lines_out,
+    verdict,
 )
 from zeitnot.api.importer import GameImporter, GameSource
+from zeitnot.api.mistakes import router as mistakes_router
 from zeitnot.api.schemas import (
     AnalysisIn,
     AnalysisLine,
@@ -39,7 +48,6 @@ from zeitnot.api.schemas import (
     AttemptOut,
     ClassBudget,
     HumanMove,
-    Line,
     NextIn,
     ServedPosition,
     SettingsIn,
@@ -59,12 +67,6 @@ router = APIRouter(prefix="/api")
 
 
 # --- settings ----------------------------------------------------------------
-
-
-def target_rating(user: User, settings: UserSettings, cfg: PipelineConfig) -> int:
-    """Rating + offset, kept inside the range the budgets cover."""
-    grid = cfg.budget.rating_grid
-    return max(grid.min, min(grid.max, user.rating + settings.target_offset))
 
 
 def _settings_out(user: User, settings: UserSettings, cfg: PipelineConfig) -> SettingsOut:
@@ -180,10 +182,6 @@ def next_position(
     )
 
 
-def _within(move_uci: str | None, time_ms: int, budget_s: float, cfg: PipelineConfig) -> bool:
-    return move_uci is not None and time_ms / 1000 <= budget_s + cfg.budget.grace_s
-
-
 def _find_attempt(db: Session, serving_id: int) -> Attempt | None:
     return db.scalars(select(Attempt).where(Attempt.serving_id == serving_id)).first()
 
@@ -235,7 +233,7 @@ def submit_attempt(
         loss_win_pct=grade.loss_win_pct if grade else None,
         acceptable=grade is not None and grade.acceptable,
         is_best=grade is not None and grade.is_best,
-        within_budget=_within(move_uci, body.time_ms, serving.budget_s, cfg),
+        within_budget=within_budget(move_uci, body.time_ms, serving.budget_s, cfg),
         graded_by=grade.graded_by if grade else None,
         mode=serving.mode,
         propensity=serving.propensity,
@@ -250,14 +248,6 @@ def submit_attempt(
             raise
         attempt = _replay(stored, body, move_uci)
     return _attempt_out(db, attempt, position, cfg)
-
-
-def _verdict(attempt: Attempt) -> str:
-    if attempt.move_uci is None:
-        return "no-move"
-    if attempt.is_best:
-        return "best"
-    return "acceptable" if attempt.acceptable else "inaccurate"
 
 
 def _human_moves(
@@ -305,15 +295,14 @@ def _attempt_out(
         seconds = attempt.budget_s if served else b.seconds(attempt.strictness)
         budgets[tc_class] = ClassBudget(
             budget_s=seconds,
-            within=_within(attempt.move_uci, attempt.time_ms, seconds, cfg),
+            within=within_budget(attempt.move_uci, attempt.time_ms, seconds, cfg),
             solve_rate=b.solve_rate,
             sparse=b.sparse,
         )
-    best = position.lines[0]["win_pct"]
     ply = 2 * (position.move_number - 1) + (position.side == "b")
     return AttemptOut(
         attempt_id=attempt.id,
-        verdict=_verdict(attempt),
+        verdict=verdict(attempt.move_uci, attempt.is_best, attempt.acceptable),
         move_uci=attempt.move_uci,
         move_san=san(attempt.move_uci) if attempt.move_uci else None,
         played_win_pct=attempt.played_win_pct,
@@ -328,14 +317,7 @@ def _attempt_out(
         budgets=budgets,
         category=position.category,
         phase=position.phase,
-        lines=[
-            Line(
-                **line,
-                san=san(line["uci"]),
-                acceptable=best - line["win_pct"] <= cfg.acceptability.tau_win_pct,
-            )
-            for line in position.lines
-        ],
+        lines=lines_out(position.fen, position.lines, cfg.acceptability),
         human_moves=_human_moves(db, attempt, position, cfg),
         source_url=f"https://lichess.org/{position.source_game_id}#{ply}",
         source_rating=position.source_rating,
@@ -456,4 +438,5 @@ def create_app(
     app.state.analyst = analyst
     app.include_router(router)
     app.include_router(games_router)
+    app.include_router(mistakes_router)
     return app

@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from zeitnot.positions.categories import TRAINABLE
 
+Verdict = Literal["best", "acceptable", "inaccurate", "no-move"]
 Strictness = Literal["median", "strict"]
 Weight = Annotated[float, Field(ge=0, allow_inf_nan=False)]
 MAX_TIME_MS = 24 * 3600 * 1000  # sanity bound
@@ -132,9 +133,11 @@ class ClassBudget(BaseModel):
     sparse: bool  # budget rests on little data
 
 
-class AttemptOut(BaseModel):
+class ResultOut(BaseModel):
+    """What is shown after an answer, wherever the position came from."""
+
     attempt_id: int
-    verdict: Literal["best", "acceptable", "inaccurate", "no-move"]
+    verdict: Verdict
     move_uci: str | None
     move_san: str | None
     played_win_pct: float | None
@@ -150,6 +153,9 @@ class AttemptOut(BaseModel):
     category: str
     phase: str
     lines: list[Line]
+
+
+class AttemptOut(ResultOut):
     human_moves: list[HumanMove]  # what target-rated players play, most popular first
     source_url: str  # the source game on Lichess, at this position
     source_rating: int
@@ -222,6 +228,8 @@ class MoveReview(BaseModel):
     played_win_pct: float
     loss_win_pct: float
     lines: list[Line]
+    can_practice: bool  # there was something to decide
+    mistake_id: int | None  # its card in My Mistakes
 
 
 class ReviewMove(BaseModel):
@@ -255,3 +263,48 @@ class ReviewOut(BaseModel):
     moves: list[ReviewMove]
     end_fen: str
     summary: ReviewSummary | None  # null until analysed
+
+
+# --- my mistakes -------------------------------------------------------------
+
+
+class MistakeQueue(BaseModel):
+    due: int  # to repeat now
+    new: int  # never shown, within today's limit
+    new_waiting: int  # never shown, all of them
+    total: int
+    next_due_at: datetime | None  # the next one after those due now
+    min_loss: float  # points of winning chance a collected move lost at least
+    new_per_day: int
+
+
+class NextMistakeIn(_In):
+    extra: bool = False  # new ones beyond today's limit
+
+
+class MistakeIn(_In):
+    game_id: int
+    ply: int
+
+
+class MistakeOut(BaseModel):
+    id: int
+
+
+class MistakeGame(BaseModel):
+    """What happened in the user's game."""
+
+    url: str
+    opponent: str
+    played_at: datetime
+    move_uci: str
+    move_san: str
+    think_s: float
+    loss_win_pct: float
+
+
+class MistakeResultOut(ResultOut):
+    mistake_id: int
+    next_in_days: int
+    game: MistakeGame
+    queue: MistakeQueue

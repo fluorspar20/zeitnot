@@ -23,6 +23,7 @@ import chess.engine
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from zeitnot.api.mistakes import collect
 from zeitnot.api.tables import Game, GameMove
 from zeitnot.config import PipelineConfig
 from zeitnot.engine.stockfish import new_engine
@@ -93,6 +94,7 @@ class GameAnalyst:
         self, sessions: sessionmaker[Session], cfg: PipelineConfig, labeler: MoveLabeler
     ) -> None:
         self._sessions = sessions
+        self._cfg = cfg
         self._workers = cfg.games.workers
         self._labeler = labeler
         self._wake = threading.Event()
@@ -117,7 +119,7 @@ class GameAnalyst:
             while not self._stop.is_set():
                 self._wake.clear()  # before looking, so that no wake-up can be missed
                 try:
-                    busy = self._analyse_next(pool)
+                    busy = self._collect_next() or self._analyse_next(pool)
                 except Exception:
                     log.exception("game analysis failed")
                     busy = False  # e.g. the database is locked: wait before trying again
@@ -127,6 +129,25 @@ class GameAnalyst:
                     self._labeler.release()
                     self._wake.wait()
         self._labeler.release()
+
+    def _collect_next(self) -> bool:
+        """Turn the mistakes of one analysed game into cards (My Mistakes)."""
+        with self._sessions.begin() as db:
+            game = db.scalars(
+                select(Game)
+                .where(Game.status == "done", Game.mistakes_collected.is_(False))
+                .order_by(Game.played_at.desc(), Game.id)  # the newest game keeps the card
+                .limit(1)
+            ).first()
+            if game is None:
+                return False
+            game.mistakes_collected = True
+            with db.no_autoflush:
+                try:
+                    collect(db, game, self._cfg)
+                except (ValueError, KeyError, IndexError):  # one bad game must not stop the rest
+                    log.exception("could not collect the mistakes of game %d", game.id)
+        return True
 
     def _analyse_next(self, pool: ThreadPoolExecutor) -> bool:
         with self._sessions() as db:

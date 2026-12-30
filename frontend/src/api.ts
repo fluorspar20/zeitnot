@@ -66,7 +66,8 @@ export interface ClassBudget {
   sparse: boolean
 }
 
-export interface AttemptResult {
+/** What is shown after an answer, wherever the position came from. */
+export interface Result {
   attempt_id: number
   verdict: 'best' | 'acceptable' | 'inaccurate' | 'no-move'
   move_uci: string | null
@@ -84,6 +85,9 @@ export interface AttemptResult {
   category: string
   phase: string
   lines: Line[]
+}
+
+export interface AttemptResult extends Result {
   human_moves: HumanMove[]
   source_url: string
   source_rating: number
@@ -158,6 +162,8 @@ export interface MoveReview {
   played_win_pct: number
   loss_win_pct: number
   lines: Line[]
+  can_practice: boolean
+  mistake_id: number | null
 }
 
 export interface ReviewMove {
@@ -189,6 +195,31 @@ export interface GameReview {
     low_clock_moves: number
     low_clock_loss: number
   } | null
+}
+
+export interface MistakeQueue {
+  due: number
+  new: number
+  new_waiting: number
+  total: number
+  next_due_at: string | null
+  min_loss: number
+  new_per_day: number
+}
+
+export interface MistakeResult extends Result {
+  mistake_id: number
+  next_in_days: number
+  game: {
+    url: string
+    opponent: string
+    played_at: string
+    move_uci: string
+    move_san: string
+    think_s: number
+    loss_win_pct: number
+  }
+  queue: MistakeQueue
 }
 
 const UNREACHABLE = 'Cannot reach the Zeitnot API. Is scripts/serve_api.py running?'
@@ -235,3 +266,12 @@ export const importGames = (username: string) =>
   request<ImportState>('POST', '/games/import', { username })
 export const getReview = (id: number) => request<GameReview>('GET', `/games/${id}/review`)
 export const removeAccount = (id: number) => request<undefined>('DELETE', `/accounts/${id}`)
+export const getMistakes = () => request<MistakeQueue>('GET', '/mistakes')
+export const nextMistake = (extra: boolean) =>
+  request<ServedPosition>('POST', '/mistakes/next', { extra })
+export const submitMistake = (a: Answer) =>
+  request<MistakeResult>('POST', '/mistakes/reviews', a)
+export const addMistake = (gameId: number, ply: number) =>
+  request<{ id: number }>('POST', '/mistakes', { game_id: gameId, ply })
+export const removeMistake = (id: number) =>
+  request<undefined>('DELETE', `/mistakes/${id}`)

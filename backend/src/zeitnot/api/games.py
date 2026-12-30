@@ -3,39 +3,32 @@
 from __future__ import annotations
 
 from dataclasses import asdict
-from datetime import UTC, datetime
 
 import chess
 from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import delete, func, select, update
 
 from zeitnot.api.budgets import category_budgets
-from zeitnot.api.deps import Cfg, CurrentUser, Db
+from zeitnot.api.deps import Cfg, CurrentUser, Db, utc
+from zeitnot.api.grading import lines_out
 from zeitnot.api.importer import GameImporter, ImportRunningError
-from zeitnot.api.review import LabeledMove, clocks_before, review, summarize
+from zeitnot.api.review import labeled_moves, review, summarize
 from zeitnot.api.schemas import (
     AccountOut,
     GameOut,
     GamesOut,
     ImportIn,
     ImportOut,
-    Line,
     MoveReview,
     ReviewMove,
     ReviewOut,
     ReviewSummary,
 )
-from zeitnot.api.tables import Game, GameAccount, GameImport, GameMove
+from zeitnot.api.tables import Game, GameAccount, GameImport, GameMove, Mistake, MistakeReview
 from zeitnot.data.chesscom import valid_username
-from zeitnot.engine.winpct import is_acceptable
 from zeitnot.positions.categories import TRAINABLE
 
 router = APIRouter(prefix="/api")
-
-
-def _utc(t: datetime) -> datetime:
-    """SQLite drops the time zone; without it a browser would read local time."""
-    return t if t.tzinfo else t.replace(tzinfo=UTC)
 
 
 def _import_out(job: GameImport) -> ImportOut:
@@ -69,7 +62,7 @@ def _game_out(game: Game, weak_moves: int) -> GameOut:
     return GameOut(
         id=game.id,
         url=game.url,
-        played_at=_utc(game.played_at),
+        played_at=utc(game.played_at),
         base_s=game.base_s,
         increment_s=game.increment_s,
         tc_class=game.tc_class,
@@ -139,18 +132,7 @@ def review_game(game_id: int, db: Db, user: CurrentUser, cfg: Cfg) -> ReviewOut:
         raise HTTPException(404, "Unknown game")
     rows = db.scalars(select(GameMove).where(GameMove.game_id == game.id).order_by(GameMove.ply))
     stored = {m.ply: m for m in rows}
-    before = clocks_before(game.clocks, game.base_s)
-    labeled = [
-        LabeledMove(
-            ply=ply,
-            think_s=game.think_s[ply - 1],
-            clock_before_s=before[ply - 1],
-            lines=m.lines,
-            best_win_pct=m.best_win_pct,
-            loss_win_pct=m.loss_win_pct,
-        )
-        for ply, m in stored.items()
-    ]
+    labeled = labeled_moves(game, stored.values())
     typical = {}
     for category in TRAINABLE:
         budget = category_budgets(db, "m0", category, user.rating).get(game.tc_class)
@@ -158,6 +140,12 @@ def review_game(game_id: int, db: Db, user: CurrentUser, cfg: Cfg) -> ReviewOut:
             raise HTTPException(503, "No budgets loaded: run scripts/load_app_db.py first")
         typical[category] = budget.budget_s
     reviewed = review(game.moves, labeled, game.tc_class, typical, cfg)
+    card_rows = db.execute(
+        select(Mistake.position_key, Mistake.id).where(
+            Mistake.user_id == user.id, Mistake.status == "active"
+        )
+    )
+    practiced = {key: card_id for key, card_id in card_rows}
     verdicts = {r.ply: r for r in reviewed}
 
     moves = []
@@ -176,16 +164,9 @@ def review_game(game_id: int, db: Db, user: CurrentUser, cfg: Cfg) -> ReviewOut:
                 best_win_pct=m.best_win_pct,
                 played_win_pct=m.played_win_pct,
                 loss_win_pct=m.loss_win_pct,
-                lines=[
-                    Line(
-                        **line,
-                        san=board.san(chess.Move.from_uci(line["uci"])),
-                        acceptable=is_acceptable(
-                            m.best_win_pct - line["win_pct"], cfg.acceptability
-                        ),
-                    )
-                    for line in m.lines
-                ],
+                lines=lines_out(board.fen(), m.lines, cfg.acceptability),
+                can_practice=ply > 1 and v.category in TRAINABLE,
+                mistake_id=practiced.get(board.epd()),
             )
         moves.append(
             ReviewMove(
@@ -213,7 +194,7 @@ def review_game(game_id: int, db: Db, user: CurrentUser, cfg: Cfg) -> ReviewOut:
 
 @router.delete("/accounts/{account_id}", status_code=204)
 def remove_account(account_id: int, db: Db, user: CurrentUser) -> None:
-    """Forget a player name together with all its games and their analysis."""
+    """Forget a player name together with its games, their analysis and mistakes."""
     account = db.get(GameAccount, account_id)
     if account is None or account.user_id != user.id:
         raise HTTPException(404, "Unknown account")
@@ -227,6 +208,9 @@ def remove_account(account_id: int, db: Db, user: CurrentUser) -> None:
     games = select(Game.id).where(Game.account_id == account.id)
     # Marking the games first takes the write lock, so the analysis cannot add moves between.
     db.execute(update(Game).where(Game.account_id == account.id).values(status="removed"))
+    cards = select(Mistake.id).where(Mistake.game_id.in_(games))
+    db.execute(delete(MistakeReview).where(MistakeReview.mistake_id.in_(cards)))
+    db.execute(delete(Mistake).where(Mistake.game_id.in_(games)))
     db.execute(delete(GameMove).where(GameMove.game_id.in_(games)))
     db.execute(delete(Game).where(Game.account_id == account.id))
     db.execute(

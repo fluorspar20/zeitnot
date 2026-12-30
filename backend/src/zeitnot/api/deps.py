@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request
@@ -12,6 +13,11 @@ from sqlalchemy.orm import Session
 from zeitnot.api.db import sessions
 from zeitnot.api.tables import User
 from zeitnot.config import PipelineConfig
+
+
+def utc(t: datetime) -> datetime:
+    """SQLite drops the time zone; without it a browser would read local time."""
+    return t if t.tzinfo else t.replace(tzinfo=UTC)
 
 
 def _session(request: Request) -> Iterator[Session]:
