@@ -106,8 +106,20 @@ export function Trainer({ settings, onOpenSettings, onOpenGames }: Props) {
       <div className="layout">
         {state.phase === 'result' && analysed === state.result.attempt_id ? (
           <Analysis
-            position={state.position}
-            result={state.result}
+            root={{
+              fen: state.position.fen,
+              side: state.position.side,
+              moveNumber: state.position.move_number,
+              lastMove: state.position.opp_prev_uci,
+              lines: state.result.lines,
+            }}
+            bottom={state.position.side}
+            played={
+              state.result.move_uci && state.result.move_san
+                ? { uci: state.result.move_uci, san: state.result.move_san, by: 'you' }
+                : null
+            }
+            backLabel="Back to result"
             onBack={() => setAnalysed(null)}
             onNext={() => void next(tcClass)}
           />

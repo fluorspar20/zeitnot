@@ -148,6 +148,49 @@ export interface MyGames {
   games: ImportedGame[]
 }
 
+export interface MoveReview {
+  category: string
+  critical: boolean
+  typical_s: number
+  weak: boolean
+  verdict: 'time-trouble' | 'rushed' | 'long-think' | null
+  best_win_pct: number
+  played_win_pct: number
+  loss_win_pct: number
+  lines: Line[]
+}
+
+export interface ReviewMove {
+  ply: number
+  uci: string
+  san: string
+  fen: string
+  think_s: number
+  clock_s: number
+  review: MoveReview | null
+}
+
+export interface GameReview {
+  game: ImportedGame
+  rating: number
+  long_think_factor: number
+  low_clock_s: number
+  moves: ReviewMove[]
+  end_fen: string
+  summary: {
+    think_s: number
+    critical: number
+    critical_good: number
+    critical_think_s: number
+    rushed: number
+    rushed_loss: number
+    long_thinks: number
+    long_extra_s: number
+    low_clock_moves: number
+    low_clock_loss: number
+  } | null
+}
+
 const UNREACHABLE = 'Cannot reach the Zeitnot API. Is scripts/serve_api.py running?'
 
 async function request<T>(
@@ -190,4 +233,5 @@ export const analyse = (fen: string, level: number, signal: AbortSignal) =>
 export const getGames = () => request<MyGames>('GET', '/games')
 export const importGames = (username: string) =>
   request<ImportState>('POST', '/games/import', { username })
+export const getReview = (id: number) => request<GameReview>('GET', `/games/${id}/review`)
 export const removeAccount = (id: number) => request<undefined>('DELETE', `/accounts/${id}`)

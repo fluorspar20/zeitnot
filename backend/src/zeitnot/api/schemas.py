@@ -208,3 +208,50 @@ class GamesOut(BaseModel):
     pending: int  # still to be analysed
     engine_available: bool
     games: list[GameOut]  # newest first
+
+
+class MoveReview(BaseModel):
+    """One of the user's moves; win% from the user's point of view."""
+
+    category: str
+    critical: bool
+    typical_s: float  # half of the players at the user's rating find a good move by then
+    weak: bool
+    verdict: Literal["time-trouble", "rushed", "long-think"] | None
+    best_win_pct: float
+    played_win_pct: float
+    loss_win_pct: float
+    lines: list[Line]
+
+
+class ReviewMove(BaseModel):
+    ply: int  # from 1
+    uci: str
+    san: str
+    fen: str  # before the move
+    think_s: float
+    clock_s: float  # after the move
+    review: MoveReview | None  # null for the opponent's moves and until analysed
+
+
+class ReviewSummary(BaseModel):
+    think_s: float
+    critical: int
+    critical_good: int
+    critical_think_s: float
+    rushed: int
+    rushed_loss: float
+    long_thinks: int
+    long_extra_s: float
+    low_clock_moves: int
+    low_clock_loss: float
+
+
+class ReviewOut(BaseModel):
+    game: GameOut
+    rating: int  # the user's Lichess-scale rating the typical times are for
+    long_think_factor: float
+    low_clock_s: float
+    moves: list[ReviewMove]
+    end_fen: str
+    summary: ReviewSummary | None  # null until analysed

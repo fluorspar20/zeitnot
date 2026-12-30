@@ -8,37 +8,12 @@ import {
   removeAccount,
 } from '../api'
 import { className } from '../labels'
+import { OUTCOMES, clockText, endingText, timeControl } from './text'
 
 /** How often to look for progress while something is running. */
 export const POLL_MS = 2000
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
-
-/** "4:05", or "0:07.3" when there is under 20 seconds and tenths matter. */
-export function clockText(seconds: number): string {
-  // Round first: 59.97 s must become 1:00, not 0:60.
-  const s = seconds < 20 ? Math.round(seconds * 10) / 10 : Math.round(seconds)
-  const rest = s % 60
-  const text = s < 20 ? rest.toFixed(1) : String(rest)
-  return `${Math.floor(s / 60)}:${rest < 10 ? '0' : ''}${text}`
-}
-
-export const timeControl = (g: ImportedGame) =>
-  `${g.base_s % 60 === 0 ? g.base_s / 60 : (g.base_s / 60).toFixed(1)}+${g.increment_s}`
-
-const ENDINGS: Record<string, string> = {
-  timeout: 'on time',
-  resigned: 'by resignation',
-  checkmated: 'by checkmate',
-  abandoned: 'abandoned',
-  agreed: 'by agreement',
-  repetition: 'by repetition',
-  stalemate: 'by stalemate',
-  insufficient: 'not enough material',
-  '50move': 'fifty-move rule',
-  timevsinsufficient: 'time ran out, not enough material',
-}
-const OUTCOMES = { win: ['Won', 'good'], loss: ['Lost', 'bad'], draw: ['Drew', ''] } as const
 
 const SKIPPED: Record<string, string> = {
   time_control: 'not blitz or rapid',
@@ -75,7 +50,12 @@ function analysisText(g: ImportedGame, engine: boolean): string {
   return `${g.weak_moves} of ${g.moves}`
 }
 
-export function GamesPage({ onBack }: { onBack: () => void }) {
+interface Props {
+  onBack: () => void
+  onReview: (gameId: number) => void
+}
+
+export function GamesPage({ onBack, onReview }: Props) {
   const [data, setData] = useState<MyGames | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [username, setUsername] = useState<string | null>(null)
@@ -196,6 +176,7 @@ export function GamesPage({ onBack }: { onBack: () => void }) {
                 <th>Clock left</th>
                 <th>Longest think</th>
                 <th title="Moves that cost more than 5 points of winning chance">Weak moves</th>
+                <th></th>
               </tr>
             </thead>
             <tbody>
@@ -215,13 +196,18 @@ export function GamesPage({ onBack }: { onBack: () => void }) {
                       {g.opponent} ({g.opponent_rating})
                     </td>
                     <td>
-                      <span className={tone}>{outcome}</span> {ENDINGS[g.ending] ?? g.ending}
+                      <span className={tone}>{outcome}</span> {endingText(g)}
                     </td>
                     <td>{clockText(g.clock_left_s)}</td>
                     <td>
                       {clockText(g.longest_think_s)} (move {g.longest_think_move})
                     </td>
                     <td>{analysisText(g, data.engine_available)}</td>
+                    <td>
+                      <button type="button" className="move" onClick={() => onReview(g.id)}>
+                        Review
+                      </button>
+                    </td>
                   </tr>
                 )
               })}

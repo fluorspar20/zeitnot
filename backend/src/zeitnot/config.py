@@ -337,6 +337,10 @@ class GamesConfig(_Strict):
     retry_wait_s: float = Field(ge=0)
 
 
+class ReviewConfig(_Strict):
+    long_think_factor: float = Field(gt=1)
+
+
 class PipelineConfig(_Strict):
     seed: int
     time_controls: TimeControlConfig
@@ -355,6 +359,7 @@ class PipelineConfig(_Strict):
     trainer: TrainerConfig
     analysis: AnalysisConfig
     games: GamesConfig
+    review: ReviewConfig
     human_moves: HumanMovesConfig
     split: SplitConfig
     m1: M1Config

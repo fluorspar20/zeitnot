@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { type Settings, getSettings } from './api'
+import { ReviewPage } from './games/ReviewPage'
 import { GamesPage } from './games/GamesPage'
 import { SettingsPage } from './settings/SettingsPage'
 import { Trainer } from './trainer/Trainer'
@@ -8,6 +9,8 @@ export function App() {
   const [settings, setSettings] = useState<Settings | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [page, setPage] = useState<'trainer' | 'settings' | 'games'>('trainer')
+
+  const [reviewed, setReviewed] = useState<number | null>(null)
 
   useEffect(() => {
     let stale = false
@@ -34,7 +37,13 @@ export function App() {
       />
     )
   }
-  if (page === 'games') return <GamesPage onBack={() => setPage('trainer')} />
+  if (page === 'games') {
+    return reviewed === null ? (
+      <GamesPage onBack={() => setPage('trainer')} onReview={setReviewed} />
+    ) : (
+      <ReviewPage key={reviewed} gameId={reviewed} onBack={() => setReviewed(null)} />
+    )
+  }
   return (
     <Trainer
       settings={settings}

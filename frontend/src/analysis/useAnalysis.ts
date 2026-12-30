@@ -79,9 +79,10 @@ function play(fen: string, uci: string): Step {
 /** One line of moves from the starting position, a place in it, and the engine's view of it. */
 export function useAnalysis(rootFen: string, side: 'w' | 'b', rootLines: Line[]) {
   const [line, setLine] = useState<{ steps: Step[]; ply: number }>({ steps: [], ply: 0 })
-  const [results, setResults] = useState<Record<string, AnalysisResult>>(() => ({
-    [rootFen]: gradedLines(rootLines, side),
-  }))
+  // Without stored lines the engine is asked about the starting position like any other.
+  const [results, setResults] = useState<Record<string, AnalysisResult>>(() =>
+    rootLines.length > 0 ? { [rootFen]: gradedLines(rootLines, side) } : {},
+  )
   const [failure, setFailure] = useState<{ fen: string; message: string } | null>(null)
 
   const { steps, ply } = line

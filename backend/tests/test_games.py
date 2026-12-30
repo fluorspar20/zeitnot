@@ -3,24 +3,28 @@
 import threading
 import time
 from collections.abc import Callable, Iterator
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 import chess
+import polars as pl
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from test_api import budgets as two_categories
 from test_chesscom import raw
 from zeitnot.api.app import create_app
 from zeitnot.api.db import make_engine
 from zeitnot.api.game_analysis import StockfishLabeler, user_positions
-from zeitnot.api.load import ensure_user, migrate
+from zeitnot.api.load import ensure_user, load_budgets, migrate
 from zeitnot.api.tables import Game, GameAccount, GameImport, GameMove, User
 from zeitnot.config import REPO_ROOT, PipelineConfig, Settings
-from zeitnot.data.chesscom import PlayerNotFoundError
+from zeitnot.data.chesscom import PlayerNotFoundError, parse_game
 from zeitnot.engine.stockfish import StockfishNotFoundError, find_stockfish
+from zeitnot.positions.categories import TRAINABLE
 
 
 @pytest.fixture(scope="module")
@@ -79,6 +83,11 @@ def url(tmp_path: Path, cfg: PipelineConfig) -> str:
     migrate(url)
     engine = make_engine(url)
     ensure_user(engine, cfg)
+    table = two_categories()
+    quiet = table.filter(pl.col("category") == "quiet")
+    others = [c for c in TRAINABLE if c not in ("quiet", "tactical")]
+    more = [quiet.with_columns(pl.lit(c).alias("category")) for c in others]
+    load_budgets(engine, pl.concat([table, *more]), "m0")
     engine.dispose()
     return url
 
@@ -242,15 +251,42 @@ def test_removing_an_account_removes_its_games(
     assert client.delete(f"/api/accounts/{account}").status_code == 404
 
 
-def test_other_users_games_stay_private(client: TestClient, db: Session) -> None:
+def test_review(client: TestClient, site: FakeSite, labeler: FakeLabeler) -> None:
+    labeler.gate.clear()
+    site.data["2026", "09"] = [game(1)]
+    start(client)
+    game_id = wait_for(client, imported)["games"][0]["id"]
+    early = client.get(f"/api/games/{game_id}/review").json()
+    assert early["summary"] is None and [m["think_s"] for m in early["moves"]][:2] == [1.5, 0.4]
+    assert all(m["review"] is None for m in early["moves"])
+    labeler.gate.set()
+    wait_for(client, finished)
+    r = client.get(f"/api/games/{game_id}/review").json()
+    assert [m["san"] for m in r["moves"]] == ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6"]
+    assert [m["review"] is not None for m in r["moves"]] == [True, False] * 3
+    knight = r["moves"][2]["review"]
+    assert knight["weak"] and knight["loss_win_pct"] == 12 and knight["lines"][0]["san"] == "a3"
+    assert r["game"]["weak_moves"] == 1 and r["summary"]["think_s"] == 6.5
+    assert r["end_fen"] == "r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4"
+    assert client.get("/api/games/999/review").status_code == 404
+
+
+def test_other_users_games_stay_private(
+    client: TestClient, db: Session, cfg: PipelineConfig
+) -> None:
     other = User(name="other", rating=1500)
     db.add(other)
     db.flush()
     account = GameAccount(user_id=other.id, site="chess.com", username="carl")
     db.add(account)
+    db.flush()
+    theirs = asdict(parse_game(game(1), "anna", cfg.time_controls, 2))
+    db.add(Game(user_id=other.id, account_id=account.id, status="failed", **theirs))
     db.commit()
     assert client.get("/api/games").json()["accounts"] == []
     assert client.delete(f"/api/accounts/{account.id}").status_code == 404
+    their_game = db.scalars(select(Game.id)).one()
+    assert client.get(f"/api/games/{their_game}/review").status_code == 404
 
 
 def test_positions_are_those_before_the_users_moves() -> None:

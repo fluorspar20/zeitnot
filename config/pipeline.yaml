@@ -146,6 +146,10 @@ games:                         # import of a user's own games (supported classes
   retries: 3                   # after 429, server errors and network failures
   retry_wait_s: 2              # doubled after every failure
 
+review:                        # Time Review of an imported game
+  long_think_factor: 3         # a think in a calm position is "long" beyond this many times
+                               # the typical (median) time for that kind of position
+
 human_moves:
   # Fixed ratings at which every servable position is also shown to Maia-3, for features that
   # describe the position alone.

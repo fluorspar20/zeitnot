@@ -1,29 +1,21 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import type { AnalysisResult, AttemptResult, ServedPosition } from '../api'
-import { Analysis } from './Analysis'
+import type { AnalysisResult } from '../api'
+import { Analysis, type Root } from './Analysis'
 import { SETTLE_MS, formatScore, gameOver } from './useAnalysis'
 
-const POSITION: ServedPosition = {
-  serving_id: 7,
-  prev_fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2',
+const ROOT: Root = {
   fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2',
-  opp_prev_uci: 'g1f3', move_number: 2, side: 'b', tc_class: 'blitz', target_rating: 1800,
-  strictness: 'median', budget_s: 8, grace_s: 0.5, continue_after_budget: true,
-}
-const RESULT = {
-  attempt_id: 1, verdict: 'acceptable', move_uci: 'g8f6', move_san: 'Nf6', is_best: false,
+  side: 'b', moveNumber: 2, lastMove: 'g1f3',
   lines: [
     { uci: 'b8c6', san: 'Nc6', cp: -20, mate: null, win_pct: 48, acceptable: true },
     { uci: 'g8f6', san: 'Nf6', cp: -30, mate: null, win_pct: 47, acceptable: true },
   ],
-} as unknown as AttemptResult
+}
 
 const LAST_LEVEL = 1
 let sent: { fen: string; level: number; signal: AbortSignal }[]
 let respond: ((r: AnalysisResult | 'offline') => void)[]
-const onNext = vi.fn()
-const onBack = vi.fn()
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -40,7 +32,7 @@ beforeEach(() => {
       )
     })
   })
-  render(<Analysis position={POSITION} result={RESULT} onBack={onBack} onNext={onNext} />)
+  show(ROOT)
 })
 afterEach(() => {
   cleanup()
@@ -48,6 +40,14 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+function show(root: Root) {
+  render(
+    <Analysis
+      root={root} bottom="b" played={{ uci: 'g8f6', san: 'Nf6', by: 'you' }}
+      backLabel="Back" onBack={() => {}}
+    />,
+  )
+}
 const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
 const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>('button', { name })
 const bar = () => screen.getByRole('meter')
@@ -168,5 +168,14 @@ test('scores and finished games', () => {
   const mated = 'rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3'
   expect(gameOver(mated)?.evaluation).toEqual({ text: '0-1', whiteWinPct: 0 })
   expect(gameOver('7k/5Q2/8/8/8/8/8/K7 b - - 0 1')?.reason).toBe('Stalemate')
-  expect(gameOver(POSITION.fen)).toBeNull()
+  expect(gameOver(ROOT.fen)).toBeNull()
+})
+
+test('without stored lines the engine evaluates the start too', async () => {
+  cleanup()
+  show({ ...ROOT, lines: [] })
+  await wait(SETTLE_MS)
+  expect(sent[0]).toMatchObject({ fen: ROOT.fen, level: 0 })
+  await reply(130, 62, 0)
+  expect(barText()).toBe('+1.3, White 62%')
 })

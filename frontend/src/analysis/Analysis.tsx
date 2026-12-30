@@ -1,21 +1,36 @@
 import { useEffect } from 'react'
-import type { AttemptResult, ServedPosition } from '../api'
+import type { Line } from '../api'
 import { Board } from '../trainer/Board'
 import { EvalBar } from './EvalBar'
 import { formatScore, useAnalysis } from './useAnalysis'
 
 const BEST_ARROW = '#2e8b57'
 
-interface Props {
-  position: ServedPosition
-  result: AttemptResult
-  onBack: () => void
-  onNext: () => void
+/** The position the analysis starts from. */
+export interface Root {
+  fen: string
+  /** To move. */
+  side: 'w' | 'b'
+  moveNumber: number
+  lastMove: string | null
+  /** Stored engine lines, best first, from the mover's point of view; may be empty. */
+  lines: Line[]
 }
 
-/** The board after an attempt: play moves for both sides and see the engine's evaluation. */
-export function Analysis({ position, result, onBack, onNext }: Props) {
-  const a = useAnalysis(position.fen, position.side, result.lines)
+interface Props {
+  root: Root
+  /** The side at the bottom of the board. */
+  bottom: 'w' | 'b'
+  /** The move played here, to compare with the best one. */
+  played: { uci: string; san: string; by: 'you' | 'opponent' } | null
+  backLabel: string
+  onBack: () => void
+  onNext?: () => void
+}
+
+/** Play moves for both sides from a position and see the engine's evaluation. */
+export function Analysis({ root, bottom, played, backLabel, onBack, onNext }: Props) {
+  const a = useAnalysis(root.fen, root.side, root.lines)
   const { step, goTo } = a
 
   useEffect(() => {
@@ -34,10 +49,10 @@ export function Analysis({ position, result, onBack, onNext }: Props) {
   }, [step, goTo])
 
   const best = a.lines[0]
-  const lastMove = a.steps[a.ply - 1]?.uci ?? position.opp_prev_uci
-  const engineBest = result.lines[0]
+  const lastMove = a.steps[a.ply - 1]?.uci ?? root.lastMove
+  const engineBest = root.lines[0]
   // Half-moves before the first one of the line: decides move numbers and dots.
-  const offset = 2 * (position.move_number - 1) + (position.side === 'b' ? 1 : 0)
+  const offset = 2 * (root.moveNumber - 1) + (root.side === 'b' ? 1 : 0)
   const number = (i: number) => {
     const ply = offset + i
     const n = Math.floor(ply / 2) + 1
@@ -62,7 +77,7 @@ export function Analysis({ position, result, onBack, onNext }: Props) {
         <div className="board-with-bar">
           <Board
             fen={a.fen}
-            side={position.side}
+            side={bottom}
             lastMove={lastMove}
             arrows={
               best
@@ -78,7 +93,7 @@ export function Analysis({ position, result, onBack, onNext }: Props) {
             canMove={!a.over}
             onMove={a.move}
           />
-          <EvalBar evaluation={a.evaluation} bottom={position.side} current={a.current} />
+          <EvalBar evaluation={a.evaluation} bottom={bottom} current={a.current} />
         </div>
       </div>
 
@@ -145,11 +160,11 @@ export function Analysis({ position, result, onBack, onNext }: Props) {
           </ul>
         )}
 
-        <h3>Compare</h3>
+        {(played || engineBest) && <h3>Compare</h3>}
         <div className="actions">
-          {result.move_uci && !result.is_best && (
-            <button type="button" onClick={() => a.startWith(result.move_uci as string)}>
-              After your move ({result.move_san})
+          {played && played.uci !== engineBest?.uci && (
+            <button type="button" onClick={() => a.startWith(played.uci)}>
+              After {played.by === 'you' ? 'your' : 'the opponent’s'} move ({played.san})
             </button>
           )}
           {engineBest && (
@@ -160,11 +175,13 @@ export function Analysis({ position, result, onBack, onNext }: Props) {
         </div>
 
         <div className="actions end">
-          <button type="button" className="primary" onClick={onNext}>
-            Next position
-          </button>
+          {onNext && (
+            <button type="button" className="primary" onClick={onNext}>
+              Next position
+            </button>
+          )}
           <button type="button" className="quiet" onClick={onBack}>
-            Back to result
+            {backLabel}
           </button>
         </div>
       </aside>

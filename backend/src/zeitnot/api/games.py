@@ -2,16 +2,33 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from datetime import UTC, datetime
 
+import chess
 from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import delete, func, select, update
 
+from zeitnot.api.budgets import category_budgets
 from zeitnot.api.deps import Cfg, CurrentUser, Db
 from zeitnot.api.importer import GameImporter, ImportRunningError
-from zeitnot.api.schemas import AccountOut, GameOut, GamesOut, ImportIn, ImportOut
+from zeitnot.api.review import LabeledMove, clocks_before, review, summarize
+from zeitnot.api.schemas import (
+    AccountOut,
+    GameOut,
+    GamesOut,
+    ImportIn,
+    ImportOut,
+    Line,
+    MoveReview,
+    ReviewMove,
+    ReviewOut,
+    ReviewSummary,
+)
 from zeitnot.api.tables import Game, GameAccount, GameImport, GameMove
 from zeitnot.data.chesscom import valid_username
+from zeitnot.engine.winpct import is_acceptable
+from zeitnot.positions.categories import TRAINABLE
 
 router = APIRouter(prefix="/api")
 
@@ -111,6 +128,86 @@ def list_games(request: Request, db: Db, user: CurrentUser, cfg: Cfg) -> GamesOu
         pending=counts.get("pending", 0),
         engine_available=request.app.state.analyst is not None,
         games=[_game_out(g, weak.get(g.id, 0)) for g in games],
+    )
+
+
+@router.get("/games/{game_id}/review")
+def review_game(game_id: int, db: Db, user: CurrentUser, cfg: Cfg) -> ReviewOut:
+    """The whole game with thinking times; verdicts as soon as the engine is done with it."""
+    game = db.get(Game, game_id)
+    if game is None or game.user_id != user.id:
+        raise HTTPException(404, "Unknown game")
+    rows = db.scalars(select(GameMove).where(GameMove.game_id == game.id).order_by(GameMove.ply))
+    stored = {m.ply: m for m in rows}
+    before = clocks_before(game.clocks, game.base_s)
+    labeled = [
+        LabeledMove(
+            ply=ply,
+            think_s=game.think_s[ply - 1],
+            clock_before_s=before[ply - 1],
+            lines=m.lines,
+            best_win_pct=m.best_win_pct,
+            loss_win_pct=m.loss_win_pct,
+        )
+        for ply, m in stored.items()
+    ]
+    typical = {}
+    for category in TRAINABLE:
+        budget = category_budgets(db, "m0", category, user.rating).get(game.tc_class)
+        if budget is None:
+            raise HTTPException(503, "No budgets loaded: run scripts/load_app_db.py first")
+        typical[category] = budget.budget_s
+    reviewed = review(game.moves, labeled, game.tc_class, typical, cfg)
+    verdicts = {r.ply: r for r in reviewed}
+
+    moves = []
+    board = chess.Board()
+    for ply, uci in enumerate(game.moves, start=1):
+        move = chess.Move.from_uci(uci)
+        detail = None
+        if (m := stored.get(ply)) is not None:
+            v = verdicts[ply]
+            detail = MoveReview(
+                category=v.category,
+                critical=v.critical,
+                typical_s=v.typical_s,
+                weak=v.weak,
+                verdict=v.verdict,
+                best_win_pct=m.best_win_pct,
+                played_win_pct=m.played_win_pct,
+                loss_win_pct=m.loss_win_pct,
+                lines=[
+                    Line(
+                        **line,
+                        san=board.san(chess.Move.from_uci(line["uci"])),
+                        acceptable=is_acceptable(
+                            m.best_win_pct - line["win_pct"], cfg.acceptability
+                        ),
+                    )
+                    for line in m.lines
+                ],
+            )
+        moves.append(
+            ReviewMove(
+                ply=ply,
+                uci=uci,
+                san=board.san(move),
+                fen=board.fen(),
+                think_s=game.think_s[ply - 1],
+                clock_s=game.clocks[ply - 1],
+                review=detail,
+            )
+        )
+        board.push(move)
+    done = game.status == "done"
+    return ReviewOut(
+        game=_game_out(game, sum(r.weak for r in reviewed)),
+        rating=user.rating,
+        long_think_factor=cfg.review.long_think_factor,
+        low_clock_s=cfg.clock.low_clock_s[game.tc_class],  # type: ignore[index]
+        moves=moves,
+        end_fen=board.fen(),
+        summary=ReviewSummary(**asdict(summarize(labeled, reviewed))) if done else None,
     )
 
 

@@ -1,7 +1,8 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { ImportState, ImportedGame, MyGames } from '../api'
-import { GamesPage, POLL_MS, clockText } from './GamesPage'
+import { GamesPage, POLL_MS } from './GamesPage'
+import { clockText } from './text'
 
 const GAME: ImportedGame = {
   id: 1, url: 'https://www.chess.com/game/live/1', played_at: '2026-12-01T03:46:38Z',
@@ -42,7 +43,7 @@ afterEach(() => {
 })
 const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
 const open = async () => {
-  render(<GamesPage onBack={() => {}} />)
+  render(<GamesPage onBack={() => {}} onReview={() => {}} />)
   await wait(0)
 }
 const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name })
@@ -65,11 +66,11 @@ test('a username starts an import, and progress is followed until all is done', 
   state = WAITING
   await wait(POLL_MS)
   expect(cells()).toEqual([
-    '3+2 Blitz', 'Ben (1020)', 'Lost on time', '0:00.4', '0:42 (move 17)', 'waiting',
+    '3+2 Blitz', 'Ben (1020)', 'Lost on time', '0:00.4', '0:42 (move 17)', 'waiting', 'Review',
   ])
   state = { ...WAITING, pending: 0, games: [{ ...GAME, status: 'done', weak_moves: 4 }] }
   await wait(POLL_MS)
-  expect(cells().at(-1)).toBe('4 of 31')
+  expect(cells().at(-2)).toBe('4 of 31')
   const asked = sent.length
   await wait(10 * POLL_MS)
   expect(sent).toHaveLength(asked)
@@ -81,7 +82,7 @@ test('polling survives a failed request', async () => {
   state = 'offline'
   await wait(POLL_MS)
   expect(screen.getByRole('alert').textContent).toContain('Cannot reach')
-  expect(cells()).toHaveLength(6)
+  expect(cells()).toHaveLength(7)
   await wait(POLL_MS)
   state = { ...WAITING, pending: 0 }
   await wait(2 * POLL_MS)

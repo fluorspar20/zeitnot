@@ -45,7 +45,7 @@ compared with the budget, and what the engine and stronger players would have pl
 - **Think or move?** — a drill for recognizing when a position deserves time.
 - **My mistakes** — your own errors, imported from your games, brought back with spaced
   repetition.
-- **Game review** — where your time went in a game, compared with how critical each
+- **Time Review** — where your time went in a game, compared with how critical each
   moment was.
 - **Ratings and progress** — accuracy and speed ratings per time control, and skills by
   type of position.
