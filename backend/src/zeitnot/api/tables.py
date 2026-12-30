@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any, ClassVar
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Index, String
+from sqlalchemy import JSON, DateTime, ForeignKey, Index, String, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -19,6 +19,7 @@ class Base(DeclarativeBase):
         list[dict[str, Any]]: JSON,
         list[int]: JSON,
         list[float]: JSON,
+        list[str]: JSON,
     }
 
 
@@ -200,3 +201,85 @@ class Attempt(Base):
     mode: Mapped[str] = mapped_column(String(20))
     propensity: Mapped[float]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class GameAccount(Base):
+    """A player name on a chess site whose games a user has imported."""
+
+    __tablename__ = "game_accounts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    site: Mapped[str] = mapped_column(String(20))
+    username: Mapped[str] = mapped_column(String(30))  # lower case
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    __table_args__ = (UniqueConstraint("user_id", "site", "username", name="uq_game_accounts"),)
+
+
+class GameImport(Base):
+    """One run of the import, for showing its progress and outcome."""
+
+    __tablename__ = "game_imports"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    site: Mapped[str] = mapped_column(String(20))
+    username: Mapped[str] = mapped_column(String(30))
+    status: Mapped[str] = mapped_column(String(10))  # "running" | "done" | "failed"
+    message: Mapped[str | None] = mapped_column(String(200))
+    checked: Mapped[int]  # games looked at
+    added: Mapped[int]
+    skipped: Mapped[dict[str, Any]]  # reason -> number of games
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Game(Base):
+    """An imported game from the user's side of the board.
+
+    Thinking times are stored because the rule for deriving them from the clocks differs
+    between sites. Ratings are the site's own and shown only.
+    """
+
+    __tablename__ = "games"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    account_id: Mapped[int] = mapped_column(ForeignKey("game_accounts.id"))
+    site_game_id: Mapped[str] = mapped_column(String(100))
+    url: Mapped[str] = mapped_column(String(200))
+    played_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    base_s: Mapped[int]
+    increment_s: Mapped[int]
+    tc_class: Mapped[str] = mapped_column(String(20))  # our classes (Lichess convention)
+    rated: Mapped[bool]
+    side: Mapped[str] = mapped_column(String(1))
+    rating: Mapped[int]
+    opponent: Mapped[str] = mapped_column(String(30))
+    opponent_rating: Mapped[int]
+    outcome: Mapped[str] = mapped_column(String(5))  # "win" | "loss" | "draw"
+    ending: Mapped[str] = mapped_column(String(30))
+    moves: Mapped[list[str]]  # UCI, from the normal starting position
+    clocks: Mapped[list[float]]
+    think_s: Mapped[list[float]]
+    status: Mapped[str] = mapped_column(String(10))  # analysis: "pending" | "done" | "failed"
+
+    __table_args__ = (
+        UniqueConstraint("account_id", "site_game_id", name="uq_games_site"),
+        Index("ix_games_user", "user_id", "played_at"),
+        Index("ix_games_status", "status", "played_at"),
+    )
+
+
+class GameMove(Base):
+    """Engine label of one of the user's moves, win% from the user's point of view."""
+
+    __tablename__ = "game_moves"
+
+    game_id: Mapped[int] = mapped_column(ForeignKey("games.id"), primary_key=True)
+    ply: Mapped[int] = mapped_column(primary_key=True)  # from 1
+    lines: Mapped[list[dict[str, Any]]]  # best first: uci, cp, mate, win_pct
+    best_win_pct: Mapped[float]
+    played_win_pct: Mapped[float]
+    loss_win_pct: Mapped[float]

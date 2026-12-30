@@ -135,6 +135,17 @@ analysis:                      # the analysis board after an attempt
                                # (~0.2, 1 and 4 s): a quick evaluation first, then better ones
   pv_moves: 6                  # half-moves shown per line
 
+games:                         # import of a user's own games (supported classes only)
+  max_games: 100               # an import fetches the newest suitable games up to this number
+  max_months: 24               # ... from at most this many months with games
+  min_plies: 10                # shorter games are left out
+  list_limit: 200              # games shown in the overview
+  workers: 4                   # engines for the background analysis; leaves the PC usable
+  user_agent: zeitnot/0.1
+  timeout_s: 30
+  retries: 3                   # after 429, server errors and network failures
+  retry_wait_s: 2              # doubled after every failure
+
 human_moves:
   # Fixed ratings at which every servable position is also shown to Maia-3, for features that
   # describe the position alone.

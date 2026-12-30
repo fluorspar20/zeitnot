@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import { type Settings, getSettings } from './api'
+import { GamesPage } from './games/GamesPage'
 import { SettingsPage } from './settings/SettingsPage'
 import { Trainer } from './trainer/Trainer'
 
 export function App() {
   const [settings, setSettings] = useState<Settings | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [page, setPage] = useState<'trainer' | 'settings'>('trainer')
+  const [page, setPage] = useState<'trainer' | 'settings' | 'games'>('trainer')
 
   useEffect(() => {
     let stale = false
@@ -33,5 +34,12 @@ export function App() {
       />
     )
   }
-  return <Trainer settings={settings} onOpenSettings={() => setPage('settings')} />
+  if (page === 'games') return <GamesPage onBack={() => setPage('trainer')} />
+  return (
+    <Trainer
+      settings={settings}
+      onOpenSettings={() => setPage('settings')}
+      onOpenGames={() => setPage('games')}
+    />
+  )
 }

@@ -91,10 +91,13 @@ button.move[aria-current] { background: var(--accent); color: var(--on-accent); 
 .settings section { padding: 16px 0; border-top: 1px solid var(--line); }
 .settings h2 { font-size: 1.05rem; }
 .settings fieldset { flex-wrap: wrap; }
-.settings input[type='number'] {
+input[type='text'], .settings input[type='number'] {
   font: inherit; width: 6em; padding: 6px 8px; color: inherit; background: none;
   border: 1px solid var(--line); border-radius: 6px;
 }
+input[type='text'] { width: 14em; }
+.scroll { overflow-x: auto; }
+.scroll td, .scroll th { white-space: nowrap; padding-right: 16px; }
 .settings input:invalid { border-color: var(--bad); }
 .fields { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; margin-bottom: 8px; }
 .mix { display: grid; grid-template-columns: 1fr 160px 3em; gap: 8px 16px; align-items: center; }

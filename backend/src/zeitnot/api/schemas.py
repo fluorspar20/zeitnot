@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -153,3 +154,57 @@ class AttemptOut(BaseModel):
     source_url: str  # the source game on Lichess, at this position
     source_rating: int
     source_tc_class: str
+
+
+# --- the user's own games ----------------------------------------------------
+
+
+class ImportIn(_In):
+    username: str = Field(max_length=100)
+
+
+class ImportOut(BaseModel):
+    username: str
+    status: Literal["running", "done", "failed"]
+    message: str | None  # why it failed
+    checked: int  # games looked at
+    added: int  # new ones stored
+    skipped: dict[str, int]  # reason -> games left out
+
+
+class AccountOut(BaseModel):
+    id: int
+    site: str
+    username: str
+
+
+class GameOut(BaseModel):
+    id: int
+    url: str
+    played_at: datetime
+    base_s: int
+    increment_s: int
+    tc_class: str
+    rated: bool
+    side: Literal["w", "b"]
+    rating: int  # the site's own scale, not Lichess
+    opponent: str
+    opponent_rating: int
+    outcome: Literal["win", "loss", "draw"]
+    ending: str  # the site's code
+    moves: int  # the user's
+    clock_left_s: float  # after the user's last move
+    longest_think_s: float
+    longest_think_move: int  # move number
+    status: Literal["pending", "done", "failed"]
+    weak_moves: int | None  # moves that lost more than the accepted win%; null until analysed
+
+
+class GamesOut(BaseModel):
+    accounts: list[AccountOut]
+    last_import: ImportOut | None
+    max_games: int  # per import
+    total: int
+    pending: int  # still to be analysed
+    engine_available: bool
+    games: list[GameOut]  # newest first

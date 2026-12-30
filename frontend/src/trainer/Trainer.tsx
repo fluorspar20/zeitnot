@@ -50,9 +50,10 @@ function shownFen(state: TrainerState): string | null {
 interface Props {
   settings: Settings
   onOpenSettings: () => void
+  onOpenGames: () => void
 }
 
-export function Trainer({ settings, onOpenSettings }: Props) {
+export function Trainer({ settings, onOpenSettings, onOpenGames }: Props) {
   const [chosenClass, setChosenClass] = useState<string | null>(null)
   const { state, next, answer, resend } = useTrainer()
   // The attempt being analysed; the next result has another id, so it opens on its panel.
@@ -94,7 +95,10 @@ export function Trainer({ settings, onOpenSettings }: Props) {
         <span className="note" title="All ratings follow the Lichess scale">
           Target {settings.target_rating} (Lichess rating)
         </span>
-        <button type="button" className="quiet push" disabled={!between} onClick={onOpenSettings}>
+        <button type="button" className="quiet push" disabled={!between} onClick={onOpenGames}>
+          My games
+        </button>
+        <button type="button" className="quiet" disabled={!between} onClick={onOpenSettings}>
           Settings
         </button>
       </header>

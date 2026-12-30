@@ -8,19 +8,21 @@ from __future__ import annotations
 
 import logging
 import random
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Annotated
 
 import chess
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
+from fastapi import APIRouter, FastAPI, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from zeitnot.api.analysis import AnalysedLine, Analyser, StockfishAnalyser, SupersededError
 from zeitnot.api.budgets import budgets_at, budgets_loaded, human_shares
-from zeitnot.api.db import make_engine, session_factory, sessions
+from zeitnot.api.db import make_engine, session_factory
+from zeitnot.api.deps import Cfg, CurrentUser, Db
+from zeitnot.api.game_analysis import GameAnalyst, MoveLabeler, StockfishLabeler
+from zeitnot.api.games import router as games_router
 from zeitnot.api.grading import (
     EngineUnavailableError,
     IllegalMoveError,
@@ -28,6 +30,7 @@ from zeitnot.api.grading import (
     StockfishEvaluator,
     grade_move,
 )
+from zeitnot.api.importer import GameImporter, GameSource
 from zeitnot.api.schemas import (
     AnalysisIn,
     AnalysisLine,
@@ -46,37 +49,13 @@ from zeitnot.api.schemas import (
 from zeitnot.api.selection import pick_position
 from zeitnot.api.tables import Attempt, Position, Serving, User, UserSettings
 from zeitnot.config import PipelineConfig, get_settings
+from zeitnot.data.chesscom import ChessComClient
 from zeitnot.engine.stockfish import StockfishNotFoundError, find_stockfish
 from zeitnot.positions.categories import TRAINABLE
 
 log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api")
-
-
-# --- dependencies ------------------------------------------------------------
-
-
-def _session(request: Request) -> Iterator[Session]:
-    yield from sessions(request.app.state.sessions)
-
-
-def _cfg(request: Request) -> PipelineConfig:
-    return request.app.state.cfg
-
-
-Db = Annotated[Session, Depends(_session)]
-Cfg = Annotated[PipelineConfig, Depends(_cfg)]
-
-
-def _user(db: Db) -> User:
-    user = db.scalars(select(User).order_by(User.id)).first()
-    if user is None:
-        raise HTTPException(503, "The database is empty: run scripts/load_app_db.py first")
-    return user
-
-
-CurrentUser = Annotated[User, Depends(_user)]
 
 
 # --- settings ----------------------------------------------------------------
@@ -429,32 +408,52 @@ def create_app(
     evaluator: MoveEvaluator | None = None,
     analyser: Analyser | None = None,
     rng: random.Random | None = None,
+    source: GameSource | None = None,
+    labeler: MoveLabeler | None = None,
 ) -> FastAPI:
     """Build the app; the arguments replace the defaults in tests."""
     settings = get_settings()
     cfg = cfg or settings.load_pipeline()
-    if evaluator is None or analyser is None:
-        try:
-            path = find_stockfish(settings)
-        except StockfishNotFoundError as e:
-            log.warning("%s; no analysis, and only the stored engine lines can be graded", e)
-            path = None
-        evaluator = evaluator or StockfishEvaluator(path, cfg.engine, cfg.acceptability)
-        analyser = analyser or StockfishAnalyser(path, cfg.engine, cfg.analysis, cfg.acceptability)
+    try:
+        path = find_stockfish(settings)
+    except StockfishNotFoundError as e:
+        log.warning("%s; no analysis, and only the stored engine lines can be graded", e)
+        path = None
+    evaluator = evaluator or StockfishEvaluator(path, cfg.engine, cfg.acceptability)
+    analyser = analyser or StockfishAnalyser(path, cfg.engine, cfg.analysis, cfg.acceptability)
     engine = make_engine(url or str(settings.database_url))
+    factory = session_factory(engine)
+    if labeler is None and path is not None:
+        labeler = StockfishLabeler(path, cfg)
+    analyst = GameAnalyst(factory, cfg, labeler) if labeler else None
+    importer = GameImporter(
+        factory,
+        cfg,
+        source or ChessComClient(cfg.games),
+        on_added=analyst.wake if analyst else lambda: None,
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        importer.recover()
+        if analyst:
+            analyst.start()  # continues with games left over from the last run
         yield
+        importer.close()
+        if analyst:
+            analyst.close()
         evaluator.close()
         analyser.close()
         engine.dispose()
 
     app = FastAPI(title="Zeitnot", lifespan=lifespan)
     app.state.cfg = cfg
-    app.state.sessions = session_factory(engine)
+    app.state.sessions = factory
     app.state.evaluator = evaluator
     app.state.analyser = analyser
     app.state.rng = rng or random.Random()  # unseeded: a restart must not repeat the same draws
+    app.state.importer = importer
+    app.state.analyst = analyst
     app.include_router(router)
+    app.include_router(games_router)
     return app

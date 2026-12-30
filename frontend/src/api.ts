@@ -107,6 +107,47 @@ export interface AnalysisResult {
   lines: AnalysisLine[]
 }
 
+export interface ImportState {
+  username: string
+  status: 'running' | 'done' | 'failed'
+  message: string | null
+  checked: number
+  added: number
+  skipped: Record<string, number>
+}
+
+export interface ImportedGame {
+  id: number
+  url: string
+  played_at: string
+  base_s: number
+  increment_s: number
+  tc_class: string
+  rated: boolean
+  side: 'w' | 'b'
+  rating: number
+  opponent: string
+  opponent_rating: number
+  outcome: 'win' | 'loss' | 'draw'
+  ending: string
+  moves: number
+  clock_left_s: number
+  longest_think_s: number
+  longest_think_move: number
+  status: 'pending' | 'done' | 'failed'
+  weak_moves: number | null
+}
+
+export interface MyGames {
+  accounts: { id: number; site: string; username: string }[]
+  last_import: ImportState | null
+  max_games: number
+  total: number
+  pending: number
+  engine_available: boolean
+  games: ImportedGame[]
+}
+
 const UNREACHABLE = 'Cannot reach the Zeitnot API. Is scripts/serve_api.py running?'
 
 async function request<T>(
@@ -128,6 +169,7 @@ async function request<T>(
   } catch {
     throw new Error(UNREACHABLE)
   }
+  if (response.status === 204) return undefined as T
   if (response.ok) return (await response.json()) as T
   // API errors carry a readable `detail`; the dev proxy answers with a bare 5xx when the
   // API is down.
@@ -145,3 +187,7 @@ export const submitAttempt = (answer: Answer) =>
   request<AttemptResult>('POST', '/attempts', answer)
 export const analyse = (fen: string, level: number, signal: AbortSignal) =>
   request<AnalysisResult>('POST', '/analysis', { fen, level }, signal)
+export const getGames = () => request<MyGames>('GET', '/games')
+export const importGames = (username: string) =>
+  request<ImportState>('POST', '/games/import', { username })
+export const removeAccount = (id: number) => request<undefined>('DELETE', `/accounts/${id}`)

@@ -325,6 +325,18 @@ class AnalysisConfig(_Strict):
         return self
 
 
+class GamesConfig(_Strict):
+    max_games: PositiveInt
+    max_months: PositiveInt
+    min_plies: PositiveInt
+    list_limit: PositiveInt
+    workers: PositiveInt
+    user_agent: str
+    timeout_s: float = Field(gt=0)
+    retries: int = Field(ge=0)
+    retry_wait_s: float = Field(ge=0)
+
+
 class PipelineConfig(_Strict):
     seed: int
     time_controls: TimeControlConfig
@@ -342,6 +354,7 @@ class PipelineConfig(_Strict):
     target: TargetConfig
     trainer: TrainerConfig
     analysis: AnalysisConfig
+    games: GamesConfig
     human_moves: HumanMovesConfig
     split: SplitConfig
     m1: M1Config
