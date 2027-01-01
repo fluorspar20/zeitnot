@@ -1,6 +1,7 @@
 import { Chess, type Square } from 'chess.js'
-import { type CSSProperties, useMemo, useState } from 'react'
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
 import { type Arrow, Chessboard } from 'react-chessboard'
+import { playSound } from '../sounds'
 import { ANIMATION_MS } from './useTrainer'
 
 interface Props {
@@ -26,6 +27,9 @@ const TARGET: CSSProperties = {
   backgroundImage: 'radial-gradient(circle, rgba(20, 60, 110, 0.45) 22%, transparent 24%)',
 }
 
+/** Pieces and side to move; the rest of a FEN may be written differently by the server. */
+const placement = (fen: string) => fen.split(' ', 2).join(' ')
+
 /** The board: drag a piece, or click it and then its destination. Only legal moves pass. */
 export function Board({ fen, side, lastMove, arrows, canMove, onMove }: Props) {
   const legal = useMemo(() => new Chess(fen).moves({ verbose: true }), [fen])
@@ -39,6 +43,15 @@ export function Board({ fen, side, lastMove, arrows, canMove, onMove }: Props) {
     setPromotion(null)
   }
   const from = canMove ? selected : null
+
+  // A sound whenever the new position is one move on from the last one, whoever played it.
+  // Going back and jumping elsewhere stay silent.
+  const previousMoves = useRef(legal)
+  useEffect(() => {
+    const move = previousMoves.current.find((m) => placement(m.after) === placement(fen))
+    previousMoves.current = legal
+    if (move) playSound(move.captured ? 'capture' : 'move')
+  }, [fen, legal])
 
   function tryMove(source: string, target: string): boolean {
     const move = legal.find((m) => m.from === source && m.to === target)

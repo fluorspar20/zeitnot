@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { Settings } from '../api'
 import { App } from '../App'
+import { soundsOn } from '../sounds'
 
 const SETTINGS: Settings = {
   rating: 1500, target_offset: 300, target_rating: 1800, default_class: 'blitz',
@@ -18,6 +19,7 @@ let fail: string | null
 beforeEach(async () => {
   puts = []
   fail = null
+  localStorage.clear()
   vi.stubGlobal('fetch', async (_: string, init: RequestInit) => {
     if (init.method !== 'PUT') return Response.json(SETTINGS)
     if (fail) return Response.json({ detail: fail }, { status: 422 })
@@ -78,11 +80,23 @@ test('explains when the target is capped', () => {
   expect(screen.getByText(/limited to 400–3000/)).toBeTruthy()
 })
 
+test('sounds are on until switched off and saved', async () => {
+  const box = screen.getByLabelText<HTMLInputElement>(/Play a sound/)
+  expect(box.checked).toBe(true)
+  fireEvent.click(box)
+  expect(soundsOn()).toBe(true)
+  fireEvent.click(save())
+  await screen.findByText(/Target 1800/)
+  expect(soundsOn()).toBe(false)
+})
+
 test('cancel changes nothing', async () => {
   type('Your rating', '2200')
+  fireEvent.click(screen.getByLabelText(/Play a sound/))
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
   await screen.findByText(/Target 1800/)
   expect(puts).toEqual([])
+  expect(soundsOn()).toBe(true)
 })
 
 test('a refused save keeps the form and shows why', async () => {

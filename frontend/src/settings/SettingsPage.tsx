@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from 'react'
 import { type Settings, type SettingsInput, saveSettings } from '../api'
 import { categoryLabel, className } from '../labels'
+import { setSoundsOn, soundsOn } from '../sounds'
 
 const MAX_WEIGHT = 3
 
@@ -27,6 +28,7 @@ export function SettingsPage({ settings, onSaved, onCancel }: Props) {
     category_mix: settings.category_mix,
     continue_after_budget: settings.continue_after_budget,
   })
+  const [sounds, setSounds] = useState(soundsOn)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -44,7 +46,9 @@ export function SettingsPage({ settings, onSaved, onCancel }: Props) {
     setSaving(true)
     setError(null)
     try {
-      onSaved(await saveSettings({ ...form, rating, target_offset: offset }))
+      const saved = await saveSettings({ ...form, rating, target_offset: offset })
+      setSoundsOn(sounds)
+      onSaved(saved)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
       setSaving(false)
@@ -191,6 +195,19 @@ export function SettingsPage({ settings, onSaved, onCancel }: Props) {
             })}
           </div>
           {total === 0 && <p className="error">Choose at least one type.</p>}
+        </section>
+
+        <section>
+          <h2>Sound</h2>
+          <label>
+            <input
+              type="checkbox"
+              checked={sounds}
+              onChange={(e) => setSounds(e.target.checked)}
+            />
+            Play a sound for moves and captures
+          </label>
+          <p className="note">Saved in this browser only.</p>
         </section>
 
         {error && (
