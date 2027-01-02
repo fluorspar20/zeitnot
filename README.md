@@ -47,7 +47,7 @@ compared with the budget, and what the engine and stronger players would have pl
   repetition.
 - **Time Review** — where your time went in a game, compared with how critical each
   moment was.
-- **Ratings and progress** — accuracy and speed ratings per time control, and skills by
+- **Ratings and progress** — an accuracy rating, your pace per time control, and skills by
   type of position.
 - **Adaptive practice** — position selection that follows your progress.
 - **Sparring** — play a human-like opponent at a chosen strength with a real clock.

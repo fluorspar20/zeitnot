@@ -11,9 +11,12 @@ interface Props {
   onOpenGames: () => void
   onOpenMistakes: () => void
   onOpenDrill: () => void
+  onOpenLevel: () => void
 }
 
-export function Trainer({ settings, onOpenSettings, onOpenGames, onOpenMistakes, onOpenDrill }: Props) {
+export function Trainer({
+  settings, onOpenSettings, onOpenGames, onOpenMistakes, onOpenDrill, onOpenLevel,
+}: Props) {
   const [chosenClass, setChosenClass] = useState<string | null>(null)
   const trainer = useTrainer(submitAttempt)
   const { phase } = trainer.state
@@ -51,6 +54,9 @@ export function Trainer({ settings, onOpenSettings, onOpenGames, onOpenMistakes,
         </button>
         <button type="button" className="quiet" disabled={!between} onClick={onOpenMistakes}>
           My mistakes
+        </button>
+        <button type="button" className="quiet" disabled={!between} onClick={onOpenLevel}>
+          My level
         </button>
         <button type="button" className="quiet" disabled={!between} onClick={onOpenSettings}>
           Settings

@@ -310,6 +310,39 @@ class MistakeResultOut(ResultOut):
     queue: MistakeQueue
 
 
+# --- level: ratings measured from attempts -----------------------------------
+
+
+class MeasuredRating(BaseModel):
+    rating: int  # Lichess scale
+    low: int  # the true rating lies in low..high about 4 times out of 5
+    high: int
+    attempts: int
+
+
+class MeasuredPace(BaseModel):
+    """Time needed for a good move, relative to players at the user's rating (1 = the same)."""
+
+    attempts: int  # the latest ones, which count
+    needed: int  # attempts before a pace is shown
+    ratio: float | None  # null: too few attempts, or too few good moves
+    low: float | None
+    high: float | None  # null although there is a ratio: no upper limit
+
+
+class PlacementOut(BaseModel):
+    size: int  # positions per session
+    done: int  # in the unfinished session; 0 if there is none
+    completed: int  # sessions
+
+
+class LevelOut(BaseModel):
+    entered_rating: int  # the one in the settings, which decides the target
+    accuracy: MeasuredRating | None  # null without attempts
+    pace: dict[str, MeasuredPace]  # per time-control class
+    placement: PlacementOut
+
+
 # --- think or move? ----------------------------------------------------------
 
 

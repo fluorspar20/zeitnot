@@ -167,7 +167,9 @@ class Serving(Base):
     strictness: Mapped[str] = mapped_column(String(10))
     budget_s: Mapped[float]
     mode: Mapped[str] = mapped_column(String(20))
-    propensity: Mapped[float]  # probability the serving rule picked this position
+    # Probability that the serving rule picked this position; 0 if the rule has no known one
+    # (mode "placement"), so leave those out when reweighting by 1 / propensity.
+    propensity: Mapped[float]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     __table_args__ = (Index("ix_servings_seen", "user_id", "position_id"),)

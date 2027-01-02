@@ -222,3 +222,13 @@ m3:                            # speed-accuracy item response model, fitted with
 validation:
   tolerance: 0.05              # largest accepted gap between a predicted and an observed share
   min_cell: 200                # decisions a class x category x rating cell needs to be judged
+
+level:                         # My level: ratings measured from attempts
+  prior_sd: 600                # before any attempt: the default rating, give or take this much
+  half_life: 200               # an attempt counts half after this many newer ones
+  pace_attempts: 100           # the pace rests on the latest attempts per time-control class
+  pace_min_attempts: 30        # with fewer, it is off by 30% or more and not shown
+  pace_resamples: 200          # bootstrap draws for the range of the pace
+  placement_positions: 25      # answers per placement session
+  placement_candidates: 300    # random positions compared for each of them ...
+  placement_choose_from: 5     # ... and one of the most informative ones is shown

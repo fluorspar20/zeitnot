@@ -3,6 +3,7 @@ import { type Settings, getSettings } from './api'
 import { DrillPage } from './drill/DrillPage'
 import { ReviewPage } from './games/ReviewPage'
 import { GamesPage } from './games/GamesPage'
+import { LevelPage } from './level/LevelPage'
 import { MistakesPage } from './mistakes/MistakesPage'
 import { SettingsPage } from './settings/SettingsPage'
 import { Trainer } from './trainer/Trainer'
@@ -10,8 +11,9 @@ import { Trainer } from './trainer/Trainer'
 export function App() {
   const [settings, setSettings] = useState<Settings | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [page, setPage] = useState<'trainer' | 'settings' | 'games' | 'mistakes' | 'drill'>('trainer')
-
+  const [page, setPage] = useState<
+    'trainer' | 'settings' | 'games' | 'mistakes' | 'drill' | 'level'
+  >('trainer')
   const [reviewed, setReviewed] = useState<number | null>(null)
 
   useEffect(() => {
@@ -47,6 +49,15 @@ export function App() {
     )
   }
   if (page === 'drill') return <DrillPage onBack={() => setPage('trainer')} />
+  if (page === 'level') {
+    return (
+      <LevelPage
+        settings={settings}
+        onSettings={setSettings}
+        onBack={() => setPage('trainer')}
+      />
+    )
+  }
   if (page === 'mistakes') return <MistakesPage onBack={() => setPage('trainer')} />
   return (
     <Trainer
@@ -55,6 +66,7 @@ export function App() {
       onOpenGames={() => setPage('games')}
       onOpenMistakes={() => setPage('mistakes')}
       onOpenDrill={() => setPage('drill')}
+      onOpenLevel={() => setPage('level')}
     />
   )
 }

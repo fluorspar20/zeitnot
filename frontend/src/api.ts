@@ -265,6 +265,30 @@ export interface DrillResult {
   stats: DrillStats
 }
 
+/** Measured from attempts; the true rating lies in low..high about 4 times out of 5. */
+export interface MeasuredRating {
+  rating: number
+  low: number
+  high: number
+  attempts: number
+}
+
+/** Time needed for a good move, relative to players at the user's rating. */
+export interface MeasuredPace {
+  attempts: number
+  needed: number
+  ratio: number | null
+  low: number | null
+  high: number | null
+}
+
+export interface Level {
+  entered_rating: number
+  accuracy: MeasuredRating | null
+  pace: Record<string, MeasuredPace>
+  placement: { size: number; done: number; completed: number }
+}
+
 const UNREACHABLE = 'Cannot reach the Zeitnot API. Is scripts/serve_api.py running?'
 
 async function request<T>(
@@ -318,6 +342,8 @@ export const addMistake = (gameId: number, ply: number) =>
   request<{ id: number }>('POST', '/mistakes', { game_id: gameId, ply })
 export const removeMistake = (id: number) =>
   request<undefined>('DELETE', `/mistakes/${id}`)
+export const getLevel = () => request<Level>('GET', '/level')
+export const nextPlacement = () => request<ServedPosition>('POST', '/placement/next')
 export const getDrillStats = () => request<DrillStats>('GET', '/criticality')
 export const nextDrill = () => request<DrillPosition>('POST', '/criticality/next')
 export const answerDrill = (a: DrillAnswer) =>

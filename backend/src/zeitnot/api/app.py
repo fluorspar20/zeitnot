@@ -41,6 +41,7 @@ from zeitnot.api.grading import (
 )
 from zeitnot.api.importer import GameImporter, GameSource
 from zeitnot.api.mistakes import router as mistakes_router
+from zeitnot.api.ratings import router as ratings_router
 from zeitnot.api.schemas import (
     AnalysisIn,
     AnalysisLine,
@@ -441,4 +442,5 @@ def create_app(
     app.include_router(games_router)
     app.include_router(mistakes_router)
     app.include_router(drill_router)
+    app.include_router(ratings_router)
     return app

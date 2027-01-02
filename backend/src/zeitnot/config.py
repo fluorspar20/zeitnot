@@ -360,6 +360,23 @@ class DrillConfig(_Strict):
         return self
 
 
+class LevelConfig(_Strict):
+    prior_sd: float = Field(gt=0)
+    half_life: PositiveInt
+    pace_attempts: PositiveInt
+    pace_min_attempts: PositiveInt
+    pace_resamples: PositiveInt
+    placement_positions: PositiveInt
+    placement_candidates: PositiveInt
+    placement_choose_from: PositiveInt
+
+    @model_validator(mode="after")
+    def _enough(self) -> LevelConfig:
+        if self.pace_min_attempts > self.pace_attempts:
+            raise ValueError("pace_min_attempts must not exceed pace_attempts")
+        return self
+
+
 class PipelineConfig(_Strict):
     seed: int
     time_controls: TimeControlConfig
@@ -381,6 +398,7 @@ class PipelineConfig(_Strict):
     review: ReviewConfig
     mistakes: MistakesConfig
     drill: DrillConfig
+    level: LevelConfig
     human_moves: HumanMovesConfig
     split: SplitConfig
     m1: M1Config
